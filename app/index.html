@@ -8,20 +8,30 @@
   </head>
   <body>
     <main class="app">
-      <header>
-        <p class="eyebrow">Surveillance sonore</p>
-        <h1>Gardien sonore pour les enfants</h1>
-        <p class="subtitle">
-          Écoute le niveau sonore ambiant et lance automatiquement ta chanson quand
-          le bruit dépasse la limite que tu fixes.
-        </p>
+      <header class="hero">
+        <div>
+          <p class="eyebrow">Surveillance sonore</p>
+          <h1>Gardien sonore pour les enfants</h1>
+          <p class="subtitle">
+            Écoute le niveau sonore ambiant et lance automatiquement ta chanson quand
+            le bruit dépasse la limite que tu fixes.
+          </p>
+        </div>
+        <div class="hero__card">
+          <p class="hero__title">En bref</p>
+          <ul>
+            <li>Seuil personnalisable</li>
+            <li>Musique en boucle automatique</li>
+            <li>Retour au calme surveillé</li>
+          </ul>
+        </div>
       </header>
 
       <section class="panel">
         <div class="meter">
           <div class="meter__header">
             <span>Niveau actuel</span>
-            <span id="currentDb">-- dB</span>
+            <span class="badge" id="currentDb">-- dB</span>
           </div>
           <div class="meter__bar">
             <div class="meter__fill" id="meterFill" style="width: 0%"></div>

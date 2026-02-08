@@ -17,6 +17,7 @@ let animationFrame;
 let isListening = false;
 let lastAboveThreshold = 0;
 let songReady = false;
+let smoothedDb = 0;
 
 const updateThresholdLabel = () => {
   thresholdValue.textContent = `${thresholdInput.value} dB`;
@@ -64,16 +65,17 @@ const setupAudio = async () => {
 };
 
 const calculateDb = () => {
-  const buffer = new Uint8Array(analyser.fftSize);
-  analyser.getByteTimeDomainData(buffer);
+  const buffer = new Float32Array(analyser.fftSize);
+  analyser.getFloatTimeDomainData(buffer);
   let sumSquares = 0;
   for (let i = 0; i < buffer.length; i += 1) {
-    const centered = buffer[i] - 128;
-    sumSquares += centered * centered;
+    sumSquares += buffer[i] * buffer[i];
   }
   const rms = Math.sqrt(sumSquares / buffer.length);
-  const db = 20 * Math.log10(rms / 128 + 1e-8);
-  return Math.max(0, db + 100);
+  const dbfs = 20 * Math.log10(rms + 1e-8);
+  const db = Math.max(0, Math.min(100, 100 + dbfs));
+  smoothedDb = smoothedDb ? smoothedDb * 0.85 + db * 0.15 : db;
+  return smoothedDb;
 };
 
 const monitorAudio = () => {
