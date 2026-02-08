@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Gardien Sonore Enfants</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main class="app">
+      <header>
+        <p class="eyebrow">Surveillance sonore</p>
+        <h1>Gardien sonore pour les enfants</h1>
+        <p class="subtitle">
+          Écoute le niveau sonore ambiant et lance automatiquement ta chanson quand
+          le bruit dépasse la limite que tu fixes.
+        </p>
+      </header>
+
+      <section class="panel">
+        <div class="meter">
+          <div class="meter__header">
+            <span>Niveau actuel</span>
+            <span id="currentDb">-- dB</span>
+          </div>
+          <div class="meter__bar">
+            <div class="meter__fill" id="meterFill" style="width: 0%"></div>
+          </div>
+        </div>
+
+        <div class="controls">
+          <label class="control">
+            <span>Seuil maximal</span>
+            <input id="threshold" type="range" min="40" max="100" value="70" />
+            <div class="control__value" id="thresholdValue">70 dB</div>
+          </label>
+
+          <label class="control">
+            <span>Durée de calme requise</span>
+            <select id="calmDelay">
+              <option value="3000">3 secondes</option>
+              <option value="5000" selected>5 secondes</option>
+              <option value="8000">8 secondes</option>
+              <option value="12000">12 secondes</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="actions">
+          <button id="startButton" class="primary">Démarrer l'écoute</button>
+          <button id="stopButton" class="ghost" disabled>Arrêter</button>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Personnalise ta chanson</h2>
+        <p class="subtitle">
+          Choisis un fichier audio local (mp3, wav, ogg). La musique se jouera en boucle
+          tant que le niveau sonore reste trop élevé.
+        </p>
+        <div class="song-row">
+          <input id="songInput" type="file" accept="audio/*" />
+          <button id="testSong" class="ghost" disabled>Tester la chanson</button>
+        </div>
+        <audio id="songPlayer" preload="auto" loop></audio>
+        <div class="status">
+          <span class="status__label">État :</span>
+          <span id="statusText">En attente</span>
+        </div>
+        <div class="hint">
+          Active d'abord le micro pour autoriser l'accès à l'écoute.
+        </div>
+      </section>
+    </main>
+
+    <script src="app.js"></script>
+  </body>
+</html>
