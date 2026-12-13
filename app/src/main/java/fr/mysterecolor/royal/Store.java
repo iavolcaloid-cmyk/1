@@ -1,0 +1,209 @@
+package fr.mysterecolor.royal;
+
+import android.content.Context;
+import android.graphics.Bitmap;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.io.*;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.zip.Deflater;
+import java.util.zip.DeflaterOutputStream;
+import java.util.zip.InflaterInputStream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+import java.util.zip.ZipOutputStream;
+
+/**
+ * Everything kept on the tablet. Progress is one small file per drawing
+ * (palette index per pixel, deflated), written atomically with a backup copy:
+ * opening a drawing never depends on replaying strokes.
+ */
+final class Store {
+    static final class Entry {
+        String id, title, dir;
+        int w, h, colors, regions;
+        boolean test;
+        // progress, read from the small .json next to the paint file
+        float progress;
+        long updated;
+        int[] custom; // her own colours, or null when using the exact palette
+    }
+
+    static List<Entry> catalog(Context c) throws Exception {
+        String text;
+        try (InputStream in = c.getAssets().open("catalog.json")) {
+            text = readAll(in);
+        }
+        JSONArray items = new JSONArray(text);
+        List<Entry> out = new ArrayList<>();
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject o = items.getJSONObject(i);
+            Entry e = new Entry();
+            e.id = o.getString("id");
+            e.title = o.getString("title");
+            e.dir = o.optString("dir", e.id);
+            e.w = o.getInt("width");
+            e.h = o.getInt("height");
+            e.colors = o.getInt("colors");
+            e.regions = o.getInt("regions");
+            e.test = o.optBoolean("test", false);
+            readMeta(c, e);
+            out.add(e);
+        }
+        return out;
+    }
+
+    static File dir(Context c) {
+        File d = new File(c.getFilesDir(), "progression");
+        if (!d.exists()) d.mkdirs();
+        return d;
+    }
+
+    static File paintFile(Context c, String id) {
+        return new File(dir(c), id + ".peinture");
+    }
+
+    static File metaFile(Context c, String id) {
+        return new File(dir(c), id + ".json");
+    }
+
+    static File thumbFile(Context c, String id) {
+        return new File(dir(c), id + ".miniature.png");
+    }
+
+    static void readMeta(Context c, Entry e) {
+        File f = metaFile(c, e.id);
+        if (!f.exists()) return;
+        try (InputStream in = new FileInputStream(f)) {
+            JSONObject o = new JSONObject(readAll(in));
+            e.progress = (float) o.optDouble("progress", 0);
+            e.updated = o.optLong("updated", 0);
+            JSONArray custom = o.optJSONArray("palette");
+            if (custom != null && custom.length() == e.colors) {
+                e.custom = new int[custom.length()];
+                for (int i = 0; i < e.custom.length; i++) e.custom[i] = custom.getInt(i);
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    static synchronized void writeMeta(Context c, Entry e) throws Exception {
+        JSONObject o = new JSONObject();
+        o.put("progress", e.progress);
+        o.put("updated", e.updated);
+        if (e.custom != null) {
+            JSONArray a = new JSONArray();
+            for (int v : e.custom) a.put(v);
+            o.put("palette", a);
+        }
+        writeAtomic(metaFile(c, e.id), o.toString().getBytes("UTF-8"));
+    }
+
+    /** Returns null when the drawing was never started. Falls back to the backup copy. */
+    static byte[] loadPaint(Context c, String id, int size) {
+        File f = paintFile(c, id);
+        for (File candidate : new File[]{f, new File(f.getPath() + ".bak")}) {
+            if (!candidate.exists()) continue;
+            try (InputStream in = new InflaterInputStream(new BufferedInputStream(new FileInputStream(candidate)))) {
+                byte[] data = new byte[size];
+                int off = 0, n;
+                while (off < size && (n = in.read(data, off, size - off)) > 0) off += n;
+                if (off == size) return data;
+            } catch (IOException ignored) {
+            }
+        }
+        return null;
+    }
+
+    static synchronized void savePaint(Context c, String id, byte[] paint) throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream(paint.length / 8);
+        try (DeflaterOutputStream out = new DeflaterOutputStream(bytes, new Deflater(Deflater.BEST_SPEED), 1 << 16)) {
+            out.write(paint);
+        }
+        File f = paintFile(c, id);
+        if (f.exists()) {
+            File bak = new File(f.getPath() + ".bak");
+            bak.delete();
+            f.renameTo(bak);
+        }
+        writeAtomic(f, bytes.toByteArray());
+    }
+
+    static synchronized void saveThumb(Context c, String id, Bitmap b) {
+        try {
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            b.compress(Bitmap.CompressFormat.PNG, 100, bytes);
+            writeAtomic(thumbFile(c, id), bytes.toByteArray());
+        } catch (IOException ignored) {
+        }
+    }
+
+    static void reset(Context c, String id) {
+        paintFile(c, id).delete();
+        new File(paintFile(c, id).getPath() + ".bak").delete();
+        metaFile(c, id).delete();
+        thumbFile(c, id).delete();
+    }
+
+    static void writeAtomic(File target, byte[] data) throws IOException {
+        File tmp = new File(target.getPath() + ".tmp");
+        try (FileOutputStream out = new FileOutputStream(tmp)) {
+            out.write(data);
+            out.getFD().sync();
+        }
+        if (!tmp.renameTo(target)) {
+            target.delete();
+            if (!tmp.renameTo(target)) throw new IOException("Enregistrement impossible");
+        }
+    }
+
+    /** Whole progress folder as one zip (to keep a copy outside the app). */
+    static void exportAll(Context c, OutputStream raw) throws IOException {
+        try (ZipOutputStream zip = new ZipOutputStream(new BufferedOutputStream(raw))) {
+            File[] files = dir(c).listFiles();
+            if (files == null) return;
+            byte[] buf = new byte[1 << 16];
+            for (File f : files) {
+                if (f.getName().endsWith(".tmp")) continue;
+                zip.putNextEntry(new ZipEntry(f.getName()));
+                try (InputStream in = new FileInputStream(f)) {
+                    int n;
+                    while ((n = in.read(buf)) > 0) zip.write(buf, 0, n);
+                }
+                zip.closeEntry();
+            }
+        }
+    }
+
+    static int importAll(Context c, InputStream raw) throws IOException {
+        int count = 0;
+        try (ZipInputStream zip = new ZipInputStream(new BufferedInputStream(raw))) {
+            ZipEntry e;
+            byte[] buf = new byte[1 << 16];
+            while ((e = zip.getNextEntry()) != null) {
+                String name = new File(e.getName()).getName();
+                if (e.isDirectory() || !name.matches("[A-Za-z0-9_.-]+")) continue;
+                ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+                int n;
+                while ((n = zip.read(buf)) > 0) {
+                    bytes.write(buf, 0, n);
+                    if (bytes.size() > 64 * 1024 * 1024) throw new IOException("Fichier trop gros");
+                }
+                writeAtomic(new File(dir(c), name), bytes.toByteArray());
+                if (name.endsWith(".peinture")) count++;
+            }
+        }
+        return count;
+    }
+
+    static String readAll(InputStream in) throws IOException {
+        ByteArrayOutputStream b = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int n;
+        while ((n = in.read(buf)) > 0) b.write(buf, 0, n);
+        return b.toString("UTF-8");
+    }
+
+    private Store() {}
+}

@@ -1,0 +1,652 @@
+package fr.mysterecolor.royal;
+
+import android.animation.ValueAnimator;
+import android.content.Context;
+import android.graphics.*;
+import android.os.SystemClock;
+import android.view.MotionEvent;
+import android.view.ScaleGestureDetector;
+import android.view.View;
+import android.view.animation.LinearInterpolator;
+
+/**
+ * The colouring page. Paint is stored as one palette number per pixel, so
+ * progress is exact, her own colours can change at any time, and saving is a
+ * small compressed array instead of millions of stroke points.
+ */
+final class ColoringView extends View {
+    enum Tool { BRUSH, FILL, ERASER }
+    enum Guard { NUMBER, CELL, FREE }
+
+    interface Listener {
+        void onProgress(float fraction);
+        void onNumberTapped(int colorIndex);
+        void onCompleted();
+        void onChanged();
+    }
+
+    final Art art;
+    final byte[] paint;               // 0 = blank, k = palette index k-1
+    int[] colors;                     // colours shown (exact or her own)
+    int selected = 0;
+    Tool tool = Tool.BRUSH;
+    Guard guard = Guard.NUMBER;
+    float brushDp = 14;
+    boolean highlight = false;
+    boolean showResult = false;       // "Après" preview
+    Listener listener;
+
+    private final int[] regionCorrect;
+    final int[] colorCorrect;
+    private long correctTotal;
+    private final boolean[] regionDone;
+    private boolean completedNotified;
+
+    private final Tiles paintTiles, lineTiles;
+    private Tiles hiliteTiles, resultTiles;
+    private final byte[] lines;       // line opacity per pixel
+
+    private final Matrix matrix = new Matrix(), inverse = new Matrix();
+    private float scale = 1, minScale = 0.1f, maxScale = 30;
+    private boolean fitted;
+    private final RectF visible = new RectF();
+    private final float density;
+
+    private final Paint tilePaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+    private final Paint linePaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+    private final Paint hilitePaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+    private final Paint paperPaint = new Paint();
+    private final Paint framePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint numberPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
+    private final Paint cursorPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+    // label buckets for fast lookup of visible numbers
+    private static final int BUCKET = 128;
+    private final int bucketCols, bucketRows;
+    private final int[][] buckets;
+
+    // dirty rectangle of pending paint changes
+    private int dx0 = Integer.MAX_VALUE, dy0 = Integer.MAX_VALUE, dx1 = -1, dy1 = -1;
+    private int lx0 = Integer.MAX_VALUE, ly0 = Integer.MAX_VALUE, lx1 = -1, ly1 = -1;
+
+    // undo
+    private final History history = new History();
+
+    ColoringView(Context c, Art art, byte[] savedPaint, int[] colors) {
+        super(c);
+        this.art = art;
+        this.colors = colors.clone();
+        density = getResources().getDisplayMetrics().density;
+        paint = savedPaint != null ? savedPaint : new byte[art.w * art.h];
+        regionCorrect = new int[art.regions + 1];
+        regionDone = new boolean[art.regions + 1];
+        colorCorrect = new int[art.palette.length];
+        lines = new byte[art.w * art.h];
+        for (int i = 0; i < paint.length; i++) {
+            int v = paint[i];
+            if (v == 0) continue;
+            int r = art.region(i), t = art.colorOf(r);
+            if (v - 1 == t) {
+                regionCorrect[r]++;
+                colorCorrect[t]++;
+                correctTotal++;
+            }
+        }
+        for (int r = 1; r <= art.regions; r++) regionDone[r] = isDone(r);
+        computeLines(0, 0, art.w, art.h);
+        paintTiles = new Tiles(art.w, art.h, Bitmap.Config.ARGB_8888);
+        paintTiles.refreshAll(this::paintPixel);
+        lineTiles = new Tiles(art.w, art.h, Bitmap.Config.ALPHA_8);
+        lineTiles.refreshAll(i -> (lines[i] & 0xff) << 24);
+
+        bucketCols = (art.w + BUCKET - 1) / BUCKET;
+        bucketRows = (art.h + BUCKET - 1) / BUCKET;
+        int[] counts = new int[bucketCols * bucketRows];
+        for (int r = 1; r <= art.regions; r++) counts[bucketOf(r)]++;
+        buckets = new int[counts.length][];
+        for (int b = 0; b < counts.length; b++) buckets[b] = new int[counts[b]];
+        int[] fill = new int[counts.length];
+        for (int r = 1; r <= art.regions; r++) {
+            int b = bucketOf(r);
+            buckets[b][fill[b]++] = r;
+        }
+
+        paperPaint.setColor(Theme.PAPER);
+        linePaint.setColor(0xff7d6c78);
+        hilitePaint.setColor(0xffe0b45c);
+        hilitePaint.setAlpha(110);
+        framePaint.setStyle(Paint.Style.STROKE);
+        framePaint.setColor(Theme.GOLD);
+        numberPaint.setTextAlign(Paint.Align.CENTER);
+        numberPaint.setTypeface(Theme.SANS);
+        cursorPaint.setStyle(Paint.Style.STROKE);
+        cursorPaint.setStrokeWidth(1.5f * density);
+        completedNotified = progress() >= 0.999f;
+        setLayerType(LAYER_TYPE_HARDWARE, null);
+    }
+
+    private int bucketOf(int r) {
+        int bx = Math.min(bucketCols - 1, Math.max(0, art.labelX[r] / BUCKET));
+        int by = Math.min(bucketRows - 1, Math.max(0, art.labelY[r] / BUCKET));
+        return by * bucketCols + bx;
+    }
+
+    private int paintPixel(int i) {
+        int v = paint[i];
+        return v == 0 ? 0 : colors[v - 1];
+    }
+
+    private boolean isDone(int r) {
+        int a = art.area[r], c = regionCorrect[r];
+        return a - c <= Math.max(1, a * 6 / 100);
+    }
+
+    float progress() {
+        return (float) correctTotal / (art.w * art.h);
+    }
+
+    float colorProgress(int k) {
+        return art.colorArea[k] == 0 ? 1 : (float) colorCorrect[k] / art.colorArea[k];
+    }
+
+    // ------------------------------------------------------------------ lines
+
+    /** Mosaic lines vanish between finished cells of the same number: the picture appears. */
+    private void computeLines(int x0, int y0, int x1, int y1) {
+        x0 = Math.max(0, x0);
+        y0 = Math.max(0, y0);
+        x1 = Math.min(art.w, x1);
+        y1 = Math.min(art.h, y1);
+        int w = art.w;
+        for (int y = y0; y < y1; y++) {
+            int i = y * w + x0;
+            for (int x = x0; x < x1; x++, i++) {
+                int r = art.region(i), v = 0;
+                if (x + 1 < w) v = Math.max(v, edge(r, art.region(i + 1)));
+                if (y + 1 < art.h) v = Math.max(v, edge(r, art.region(i + w)));
+                lines[i] = (byte) v;
+            }
+        }
+    }
+
+    private int edge(int a, int b) {
+        if (a == b) return 0;
+        boolean da = regionDone[a], db = regionDone[b];
+        if (da && db) return 0;          // both finished: the picture shows without the mosaic
+        if (da || db) return 150;
+        return 210;
+    }
+
+    // ------------------------------------------------------------ painting
+
+    private void set(int i, int value) {
+        int old = paint[i];
+        if (old == value) return;
+        history.record(i, (byte) old, (byte) value);
+        apply(i, value);
+    }
+
+    private void apply(int i, int value) {
+        int old = paint[i];
+        int r = art.region(i), t = art.colorOf(r) + 1;
+        if (old == t) {
+            regionCorrect[r]--;
+            colorCorrect[t - 1]--;
+            correctTotal--;
+        }
+        if (value == t) {
+            regionCorrect[r]++;
+            colorCorrect[t - 1]++;
+            correctTotal++;
+        }
+        paint[i] = (byte) value;
+        int x = i % art.w, y = i / art.w;
+        if (x < dx0) dx0 = x;
+        if (x > dx1) dx1 = x;
+        if (y < dy0) dy0 = y;
+        if (y > dy1) dy1 = y;
+        boolean done = isDone(r);
+        if (done != regionDone[r]) {
+            regionDone[r] = done;
+            lx0 = Math.min(lx0, art.minX[r] - 1);
+            ly0 = Math.min(ly0, art.minY[r] - 1);
+            lx1 = Math.max(lx1, art.maxX[r] + 1);
+            ly1 = Math.max(ly1, art.maxY[r] + 1);
+        }
+    }
+
+    private boolean allowed(int i, int startRegion) {
+        switch (guard) {
+            case NUMBER: return art.colorOf(art.region(i)) == selected;
+            case CELL: return art.region(i) == startRegion;
+            default: return true;
+        }
+    }
+
+    private void stamp(float cx, float cy, float radius, int value, int startRegion) {
+        int r = (int) Math.ceil(radius);
+        int x0 = Math.max(0, (int) (cx - r)), x1 = Math.min(art.w - 1, (int) (cx + r));
+        int y0 = Math.max(0, (int) (cy - r)), y1 = Math.min(art.h - 1, (int) (cy + r));
+        float r2 = radius * radius;
+        for (int y = y0; y <= y1; y++) {
+            float dy = y + .5f - cy;
+            int row = y * art.w;
+            for (int x = x0; x <= x1; x++) {
+                float dx = x + .5f - cx;
+                if (dx * dx + dy * dy > r2) continue;
+                int i = row + x;
+                if (allowed(i, startRegion)) set(i, value);
+            }
+        }
+    }
+
+    private void fillRegion(int region, int value) {
+        for (int y = art.minY[region]; y <= art.maxY[region]; y++) {
+            int i = y * art.w + art.minX[region];
+            for (int x = art.minX[region]; x <= art.maxX[region]; x++, i++)
+                if (art.region(i) == region) set(i, value);
+        }
+    }
+
+    /** Pushes pending changes to the screen tiles. */
+    private void flush() {
+        if (dx1 >= 0) {
+            paintTiles.refresh(this::paintPixel, dx0, dy0, dx1 + 1, dy1 + 1);
+            if (hiliteTiles != null) hiliteTiles.refresh(this::hilitePixel, dx0, dy0, dx1 + 1, dy1 + 1);
+            dx0 = dy0 = Integer.MAX_VALUE;
+            dx1 = dy1 = -1;
+        }
+        if (lx1 >= 0) {
+            computeLines(lx0, ly0, lx1 + 1, ly1 + 1);
+            lineTiles.refresh(i -> (lines[i] & 0xff) << 24, lx0, ly0, lx1 + 1, ly1 + 1);
+            lx0 = ly0 = Integer.MAX_VALUE;
+            lx1 = ly1 = -1;
+        }
+        invalidate();
+        if (listener != null) {
+            listener.onProgress(progress());
+            listener.onChanged();
+            if (!completedNotified && progress() >= 0.999f) {
+                completedNotified = true;
+                listener.onCompleted();
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ options
+
+    void setColors(int[] c) {
+        colors = c.clone();
+        paintTiles.refreshAll(this::paintPixel);
+        invalidate();
+    }
+
+    void select(int k) {
+        selected = k;
+        if (highlight) rebuildHilite();
+        invalidate();
+    }
+
+    void setHighlight(boolean on) {
+        highlight = on;
+        if (on) rebuildHilite();
+        else if (hiliteTiles != null) {
+            hiliteTiles.recycle();
+            hiliteTiles = null;
+        }
+        invalidate();
+    }
+
+    private int hilitePixel(int i) {
+        int r = art.region(i);
+        return art.colorOf(r) == selected && paint[i] - 1 != selected ? 0xff000000 : 0;
+    }
+
+    private void rebuildHilite() {
+        if (hiliteTiles == null) hiliteTiles = new Tiles(art.w, art.h, Bitmap.Config.ALPHA_8);
+        hiliteTiles.refreshAll(this::hilitePixel);
+    }
+
+    void setShowResult(boolean on) {
+        showResult = on;
+        if (on && resultTiles == null) {
+            resultTiles = new Tiles(art.w, art.h, Bitmap.Config.ARGB_8888);
+            resultTiles.refreshAll(i -> colors[art.colorOf(art.region(i))]);
+        } else if (!on && resultTiles != null) {
+            resultTiles.recycle();
+            resultTiles = null;
+        }
+        invalidate();
+    }
+
+    boolean undo() {
+        History.Step s = history.undo();
+        if (s == null) return false;
+        for (int k = s.count - 1; k >= 0; k--) apply(s.index[k], s.before[k]);
+        flush();
+        return true;
+    }
+
+    boolean redo() {
+        History.Step s = history.redo();
+        if (s == null) return false;
+        for (int k = 0; k < s.count; k++) apply(s.index[k], s.after[k]);
+        flush();
+        return true;
+    }
+
+    /** Test page only: colours every cell correctly, cell by cell, in ~4 s. */
+    void autoFill() {
+        final int n = art.regions;
+        final Integer[] order = new Integer[n];
+        for (int r = 1; r <= n; r++) order[r - 1] = r;
+        java.util.Arrays.sort(order, (a, b) -> Integer.compare(art.labelY[a] * 4 + art.labelX[a] / 512, art.labelY[b] * 4 + art.labelX[b] / 512));
+        history.begin();
+        ValueAnimator anim = ValueAnimator.ofInt(0, n);
+        anim.setDuration(4000);
+        anim.setInterpolator(new LinearInterpolator());
+        final int[] done = {0};
+        anim.addUpdateListener(a -> {
+            int upto = (int) a.getAnimatedValue();
+            while (done[0] < upto) {
+                int r = order[done[0]++];
+                fillRegion(r, art.colorOf(r) + 1);
+            }
+            flush();
+            if (upto >= n) history.end();
+        });
+        anim.start();
+    }
+
+    // ------------------------------------------------------------ view / gestures
+
+    @Override
+    protected void onSizeChanged(int w, int h, int ow, int oh) {
+        fit();
+    }
+
+    void fit() {
+        if (getWidth() == 0) return;
+        float pad = 12 * density;
+        float s = Math.min((getWidth() - 2 * pad) / art.w, (getHeight() - 2 * pad) / art.h);
+        minScale = s * 0.8f;
+        maxScale = Math.max(s * 40, 24 * density);
+        scale = s;
+        matrix.setScale(s, s);
+        matrix.postTranslate((getWidth() - art.w * s) / 2, (getHeight() - art.h * s) / 2);
+        fitted = true;
+        invalidate();
+    }
+
+    @Override
+    protected void onDraw(Canvas c) {
+        c.drawColor(Theme.PLUM_DARK);
+        if (!fitted) fit();
+        matrix.invert(inverse);
+        visible.set(0, 0, getWidth(), getHeight());
+        inverse.mapRect(visible);
+        c.save();
+        c.concat(matrix);
+        framePaint.setStrokeWidth(2 * density / scale);
+        float m = 3 * density / scale;
+        c.drawRect(-m, -m, art.w + m, art.h + m, framePaint);
+        c.drawRect(0, 0, art.w, art.h, paperPaint);
+        boolean smooth = scale < 2.5f;
+        tilePaint.setFilterBitmap(smooth);
+        if (showResult && resultTiles != null) {
+            resultTiles.draw(c, tilePaint, visible);
+        } else {
+            paintTiles.draw(c, tilePaint, visible);
+            if (hiliteTiles != null) hiliteTiles.draw(c, hilitePaint, visible);
+            linePaint.setFilterBitmap(smooth);
+            linePaint.setAlpha(scale < 0.5f ? 150 : 255);
+            lineTiles.draw(c, linePaint, visible);
+        }
+        c.restore();
+        if (!showResult) drawNumbers(c);
+        if (hoverX >= 0 && tool != Tool.FILL) {
+            float rr = brushDp * density;
+            cursorPaint.setColor(tool == Tool.ERASER ? 0xff8a7a84 : colors[selected]);
+            c.drawCircle(hoverX, hoverY, rr, cursorPaint);
+        }
+    }
+
+    private final float[] pt = new float[2];
+
+    private void drawNumbers(Canvas c) {
+        float minPx = 7.5f * density, maxPx = 24 * density;
+        int bx0 = Math.max(0, (int) ((visible.left - BUCKET) / BUCKET)), bx1 = Math.min(bucketCols - 1, (int) ((visible.right + BUCKET) / BUCKET));
+        int by0 = Math.max(0, (int) ((visible.top - BUCKET) / BUCKET)), by1 = Math.min(bucketRows - 1, (int) ((visible.bottom + BUCKET) / BUCKET));
+        for (int by = by0; by <= by1; by++) {
+            for (int bx = bx0; bx <= bx1; bx++) {
+                for (int r : buckets[by * bucketCols + bx]) {
+                    if (regionDone[r]) continue;
+                    float size = art.labelR[r] / 10f * scale * 1.2f;
+                    if (size < minPx) continue;
+                    if (size > maxPx) size = maxPx;
+                    pt[0] = art.labelX[r] + .5f;
+                    pt[1] = art.labelY[r] + .5f;
+                    matrix.mapPoints(pt);
+                    if (pt[0] < -40 || pt[1] < -40 || pt[0] > getWidth() + 40 || pt[1] > getHeight() + 40) continue;
+                    int k = art.colorOf(r);
+                    boolean sel = k == selected;
+                    numberPaint.setTextSize(size);
+                    numberPaint.setTypeface(sel ? Theme.SANS_MEDIUM : Theme.SANS);
+                    numberPaint.setColor(sel ? 0xffa8701f : 0xc05e4f5a);
+                    c.drawText(Integer.toString(k + 1), pt[0], pt[1] + size * 0.36f, numberPaint);
+                }
+            }
+        }
+    }
+
+    private final ScaleGestureDetector scaler = new ScaleGestureDetector(getContext(), new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+        @Override
+        public boolean onScale(ScaleGestureDetector d) {
+            float f = d.getScaleFactor();
+            float target = Math.max(minScale, Math.min(maxScale, scale * f));
+            f = target / scale;
+            scale = target;
+            matrix.postScale(f, f, d.getFocusX(), d.getFocusY());
+            invalidate();
+            return true;
+        }
+    });
+
+    private boolean stylusSeen;
+    private boolean drawing, navigating;
+    private float lastX, lastY, downX, downY, panX, panY;
+    private long downTime;
+    private int strokeRegion;
+    private float hoverX = -1, hoverY = -1;
+
+    @Override
+    public boolean onHoverEvent(MotionEvent e) {
+        if (e.getActionMasked() == MotionEvent.ACTION_HOVER_EXIT) hoverX = -1;
+        else {
+            hoverX = e.getX();
+            hoverY = e.getY();
+        }
+        invalidate();
+        return true;
+    }
+
+    @Override
+    public boolean onTouchEvent(MotionEvent e) {
+        int action = e.getActionMasked();
+        boolean stylus = e.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS || e.getToolType(0) == MotionEvent.TOOL_TYPE_ERASER;
+        if (stylus) stylusSeen = true;
+        if (showResult) {
+            navigate(e, action);
+            return true;
+        }
+        if (action == MotionEvent.ACTION_DOWN) {
+            drawing = stylus || !stylusSeen;  // with an S Pen, fingers only move the page
+            navigating = !drawing;
+            if (drawing) startStroke(e);
+            else startPan(e);
+            return true;
+        }
+        if (action == MotionEvent.ACTION_POINTER_DOWN && drawing) {
+            // second finger: it was a zoom, not a stroke
+            boolean tiny = SystemClock.uptimeMillis() - downTime < 250 || history.currentSize() < 400;
+            if (tiny) cancelStroke();
+            else endStroke();
+            drawing = false;
+            navigating = true;
+            startPan(e);
+        }
+        if (drawing) {
+            if (action == MotionEvent.ACTION_MOVE) {
+                for (int h = 0; h < e.getHistorySize(); h++)
+                    strokeTo(e.getHistoricalX(0, h), e.getHistoricalY(0, h), e.getHistoricalPressure(0, h), stylus);
+                strokeTo(e.getX(), e.getY(), e.getPressure(), stylus);
+                flush();
+                hoverX = stylus ? e.getX() : -1;
+                hoverY = e.getY();
+            } else if (action == MotionEvent.ACTION_UP) {
+                if (tool == Tool.FILL || Math.hypot(e.getX() - downX, e.getY() - downY) < 6 * density && tool != Tool.ERASER && guard != Guard.FREE && SystemClock.uptimeMillis() - downTime < 220) {
+                    tapFill(e.getX(), e.getY());
+                }
+                endStroke();
+                drawing = false;
+                hoverX = -1;
+            } else if (action == MotionEvent.ACTION_CANCEL) {
+                cancelStroke();
+                drawing = false;
+            }
+            return true;
+        }
+        navigate(e, action);
+        return true;
+    }
+
+    private void navigate(MotionEvent e, int action) {
+        scaler.onTouchEvent(e);
+        if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN || action == MotionEvent.ACTION_POINTER_UP) {
+            startPan(e);
+            if (action == MotionEvent.ACTION_POINTER_UP) {
+                // re-centre on the fingers that stay
+                int up = e.getActionIndex();
+                float sx = 0, sy = 0;
+                int n = 0;
+                for (int p = 0; p < e.getPointerCount(); p++) if (p != up) { sx += e.getX(p); sy += e.getY(p); n++; }
+                if (n > 0) { panX = sx / n; panY = sy / n; }
+            }
+        } else if (action == MotionEvent.ACTION_MOVE) {
+            float sx = 0, sy = 0;
+            for (int p = 0; p < e.getPointerCount(); p++) { sx += e.getX(p); sy += e.getY(p); }
+            sx /= e.getPointerCount();
+            sy /= e.getPointerCount();
+            matrix.postTranslate(sx - panX, sy - panY);
+            panX = sx;
+            panY = sy;
+            clampPan();
+            invalidate();
+        } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            navigating = false;
+        }
+    }
+
+    private void startPan(MotionEvent e) {
+        float sx = 0, sy = 0;
+        for (int p = 0; p < e.getPointerCount(); p++) { sx += e.getX(p); sy += e.getY(p); }
+        panX = sx / e.getPointerCount();
+        panY = sy / e.getPointerCount();
+    }
+
+    private void clampPan() {
+        float[] v = new float[9];
+        matrix.getValues(v);
+        float w = art.w * scale, h = art.h * scale;
+        float margin = 0.6f;
+        float minX = getWidth() - w - getWidth() * margin, maxX = getWidth() * margin;
+        float minY = getHeight() - h - getHeight() * margin, maxY = getHeight() * margin;
+        float tx = Math.max(Math.min(v[Matrix.MTRANS_X], maxX), minX);
+        float ty = Math.max(Math.min(v[Matrix.MTRANS_Y], maxY), minY);
+        matrix.postTranslate(tx - v[Matrix.MTRANS_X], ty - v[Matrix.MTRANS_Y]);
+    }
+
+    private void toImage(float x, float y) {
+        pt[0] = x;
+        pt[1] = y;
+        matrix.invert(inverse);
+        inverse.mapPoints(pt);
+    }
+
+    private void startStroke(MotionEvent e) {
+        downX = e.getX();
+        downY = e.getY();
+        downTime = SystemClock.uptimeMillis();
+        toImage(downX, downY);
+        int ix = (int) pt[0], iy = (int) pt[1];
+        strokeRegion = ix >= 0 && iy >= 0 && ix < art.w && iy < art.h ? art.region(iy * art.w + ix) : 0;
+        history.begin();
+        lastX = pt[0];
+        lastY = pt[1];
+        if (tool != Tool.FILL) {
+            stampAt(lastX, lastY, e.getPressure(), e.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS);
+            flush();
+        }
+    }
+
+    private void strokeTo(float sx, float sy, float pressure, boolean stylus) {
+        if (tool == Tool.FILL) return;
+        toImage(sx, sy);
+        float x = pt[0], y = pt[1];
+        float radius = radius(pressure, stylus);
+        float step = Math.max(0.6f, radius / 3f);
+        float dist = (float) Math.hypot(x - lastX, y - lastY);
+        int n = (int) (dist / step);
+        for (int k = 1; k <= n; k++) {
+            float t = k / (float) n;
+            stampAt(lastX + (x - lastX) * t, lastY + (y - lastY) * t, pressure, stylus);
+        }
+        if (n > 0) {
+            lastX = x;
+            lastY = y;
+        }
+    }
+
+    private float radius(float pressure, boolean stylus) {
+        float base = brushDp * density / scale;
+        if (stylus) base *= 0.45f + 0.75f * Math.min(1f, Math.max(0f, pressure));
+        return Math.max(0.7f, base);
+    }
+
+    private void stampAt(float x, float y, float pressure, boolean stylus) {
+        int value = tool == Tool.ERASER ? 0 : selected + 1;
+        stamp(x, y, radius(pressure, stylus), value, strokeRegion);
+    }
+
+    private void tapFill(float sx, float sy) {
+        toImage(sx, sy);
+        int ix = (int) pt[0], iy = (int) pt[1];
+        if (ix < 0 || iy < 0 || ix >= art.w || iy >= art.h) return;
+        int r = art.region(iy * art.w + ix);
+        int number = art.colorOf(r);
+        if (guard == Guard.NUMBER && number != selected) {
+            if (listener != null) listener.onNumberTapped(number);
+            return;
+        }
+        fillRegion(r, selected + 1);
+        flush();
+    }
+
+    private void endStroke() {
+        history.end();
+        flush();
+    }
+
+    private void cancelStroke() {
+        History.Step s = history.abort();
+        if (s != null) for (int k = s.count - 1; k >= 0; k--) apply(s.index[k], s.before[k]);
+        flush();
+    }
+
+    void release() {
+        paintTiles.recycle();
+        lineTiles.recycle();
+        if (hiliteTiles != null) hiliteTiles.recycle();
+        if (resultTiles != null) resultTiles.recycle();
+    }
+}

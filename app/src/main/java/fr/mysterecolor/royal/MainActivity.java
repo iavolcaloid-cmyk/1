@@ -1,0 +1,667 @@
+package fr.mysterecolor.royal;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.*;
+import android.graphics.drawable.ColorDrawable;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.LruCache;
+import android.util.TypedValue;
+import android.view.*;
+import android.widget.*;
+import java.io.File;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public final class MainActivity extends Activity {
+    private static final int EXPORT = 41, IMPORT = 42;
+
+    private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private final ExecutorService loader = Executors.newSingleThreadExecutor();
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private List<Store.Entry> entries = new ArrayList<>();
+    private String filter = "Tous";
+    private LruCache<String, Bitmap> thumbs;
+
+    // current drawing
+    private Store.Entry open;
+    private ColoringView page;
+    private PaletteBar bar;
+    private TextView progressText;
+    private boolean dirty;
+    private final Runnable autosave = this::saveNow;
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        getWindow().setStatusBarColor(Theme.PLUM_DARK);
+        getWindow().setNavigationBarColor(Theme.PLUM_DARK);
+        int mem = (int) Math.min(Runtime.getRuntime().maxMemory() / 10, 40L * 1024 * 1024);
+        thumbs = new LruCache<String, Bitmap>(mem) {
+            @Override protected int sizeOf(String k, Bitmap b) { return b.getByteCount(); }
+        };
+        try {
+            entries = Store.catalog(this);
+        } catch (Exception e) {
+            fatal("La bibliothèque n’a pas pu être lue.", e);
+            return;
+        }
+        library();
+        reportPreviousCrash();
+    }
+
+    // =================================================================== library
+
+    private void library() {
+        open = null;
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        FrameLayout root = new FrameLayout(this);
+        root.setBackground(new ImperialBackdrop(getResources().getDisplayMetrics().density));
+        LinearLayout column = new LinearLayout(this);
+        column.setOrientation(LinearLayout.VERTICAL);
+        int side = Theme.dpi(this, 40);
+        column.setPadding(side, Theme.dpi(this, 14), side, 0);
+        root.addView(column);
+
+        FrameLayout header = new FrameLayout(this);
+        ImageView banner = new ImageView(this);
+        banner.setAdjustViewBounds(true);
+        banner.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        try (InputStream in = getAssets().open("royal-header.jpg")) {
+            banner.setImageBitmap(BitmapFactory.decodeStream(in));
+        } catch (Exception ignored) {
+        }
+        int avail = getResources().getDisplayMetrics().widthPixels - 2 * side;
+        int bh = Math.min(Theme.dpi(this, 150), avail * 269 / 1024), bw = bh * 1024 / 269;
+        banner.setScaleType(ImageView.ScaleType.FIT_XY);
+        header.addView(banner, new FrameLayout.LayoutParams(bw, bh));
+        View gear = new View(this); // the gear drawn in the banner opens the options
+        gear.setContentDescription("Options et sauvegardes");
+        gear.setOnClickListener(v -> options());
+        gear.setBackground(getDrawable(android.R.drawable.list_selector_background));
+        FrameLayout.LayoutParams gp = new FrameLayout.LayoutParams(Math.max(Theme.dpi(this, 48), bw * 80 / 1024), Math.max(Theme.dpi(this, 48), bh * 80 / 269));
+        gp.leftMargin = bw * 12 / 1024;
+        gp.topMargin = bh * 4 / 269;
+        header.addView(gear, gp);
+        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(bw, bh);
+        hp.gravity = Gravity.CENTER_HORIZONTAL;
+        column.addView(header, hp);
+
+        LinearLayout tabs = new LinearLayout(this);
+        tabs.setGravity(Gravity.CENTER);
+        tabs.setPadding(0, Theme.dpi(this, 10), 0, Theme.dpi(this, 10));
+        final GridView grid = new GridView(this);
+        final List<Store.Entry> shown = new ArrayList<>();
+        final List<TextView> tabViews = new ArrayList<>();
+        final BaseAdapter adapter = new BaseAdapter() {
+            @Override public int getCount() { return shown.size(); }
+            @Override public Object getItem(int i) { return shown.get(i); }
+            @Override public long getItemId(int i) { return i; }
+            @Override public View getView(int i, View v, ViewGroup parent) {
+                Card card = v instanceof Card ? (Card) v : new Card(MainActivity.this);
+                card.bind(shown.get(i));
+                return card;
+            }
+        };
+        String[] names = {"Tous", "En cours", "Terminés"};
+        for (String name : names) {
+            final TextView t = Theme.button(this, name, name.equals(filter));
+            t.setOnClickListener(v -> {
+                filter = name;
+                for (TextView o : tabViews) Theme.style(o, o == t);
+                applyFilter(shown);
+                adapter.notifyDataSetChanged();
+            });
+            tabViews.add(t);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.leftMargin = lp.rightMargin = Theme.dpi(this, 6);
+            tabs.addView(t, lp);
+        }
+        column.addView(tabs);
+
+        grid.setColumnWidth(Theme.dpi(this, 190));
+        grid.setNumColumns(GridView.AUTO_FIT);
+        grid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
+        grid.setHorizontalSpacing(Theme.dpi(this, 14));
+        grid.setVerticalSpacing(Theme.dpi(this, 14));
+        grid.setPadding(0, 0, 0, Theme.dpi(this, 30));
+        grid.setClipToPadding(false);
+        grid.setSelector(new ColorDrawable(Color.TRANSPARENT));
+        grid.setAdapter(adapter);
+        grid.setOnItemClickListener((p, v, i, id) -> openArt(shown.get(i)));
+        column.addView(grid, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        applyFilter(shown);
+        setContentView(root);
+    }
+
+    private void applyFilter(List<Store.Entry> shown) {
+        shown.clear();
+        for (Store.Entry e : entries) {
+            boolean done = e.progress >= 0.999f, started = e.progress > 0 || e.updated > 0;
+            if (filter.equals("Tous") || filter.equals("En cours") && started && !done || filter.equals("Terminés") && done) shown.add(e);
+        }
+    }
+
+    /** A library card: blank (or partly coloured) miniature, title and gold progress bar. */
+    private final class Card extends View {
+        Store.Entry entry;
+        final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        final RectF r = new RectF();
+        final Path clip = new Path();
+
+        Card(Context c) {
+            super(c);
+        }
+
+        void bind(Store.Entry e) {
+            entry = e;
+            setContentDescription(e.title);
+            invalidate();
+        }
+
+        @Override
+        protected void onMeasure(int wm, int hm) {
+            int w = MeasureSpec.getSize(wm);
+            setMeasuredDimension(w, (int) (w * 1.22f) + Theme.dpi(getContext(), 54));
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            float d = getResources().getDisplayMetrics().density;
+            int w = getWidth();
+            float imgH = w * 1.22f;
+            r.set(d, d, w - d, getHeight() - d);
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(0xff2a0f22);
+            c.drawRoundRect(r, 14 * d, 14 * d, p);
+            Bitmap b = thumb(entry);
+            r.set(8 * d, 8 * d, w - 8 * d, imgH);
+            clip.reset();
+            clip.addRoundRect(r, 9 * d, 9 * d, Path.Direction.CW);
+            c.save();
+            c.clipPath(clip);
+            p.setColor(Theme.PAPER);
+            c.drawRect(r, p);
+            if (b != null) {
+                float s = Math.min(r.width() / b.getWidth(), r.height() / b.getHeight());
+                float bw = b.getWidth() * s, bh = b.getHeight() * s;
+                RectF dst = new RectF(r.centerX() - bw / 2, r.centerY() - bh / 2, r.centerX() + bw / 2, r.centerY() + bh / 2);
+                c.drawBitmap(b, null, dst, p);
+            }
+            c.restore();
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(d);
+            p.setColor(Theme.GOLD);
+            r.set(d, d, w - d, getHeight() - d);
+            c.drawRoundRect(r, 14 * d, 14 * d, p);
+            p.setStyle(Paint.Style.FILL);
+            p.setTypeface(Theme.SERIF);
+            p.setTextSize(15 * d);
+            p.setColor(Theme.CREAM);
+            p.setTextAlign(Paint.Align.LEFT);
+            c.drawText(entry.title, 12 * d, imgH + 24 * d, p);
+            float pct = entry.progress;
+            float y = imgH + 38 * d;
+            p.setColor(0x44f3dba0);
+            c.drawRoundRect(12 * d, y, w - 12 * d, y + 5 * d, 3 * d, 3 * d, p);
+            p.setColor(pct >= 0.999f ? 0xff9fd39a : Theme.GOLD);
+            c.drawRoundRect(12 * d, y, 12 * d + (w - 24 * d) * Math.min(1, pct), y + 5 * d, 3 * d, 3 * d, p);
+            p.setTextAlign(Paint.Align.RIGHT);
+            p.setTypeface(Theme.SANS);
+            p.setTextSize(12 * d);
+            p.setColor(Theme.GOLD_LIGHT);
+            String label = entry.test ? "Test" : pct >= 0.999f ? "Terminé" : Math.round(pct * 100) + " %";
+            c.drawText(label, w - 12 * d, imgH + 24 * d, p);
+        }
+    }
+
+    private Bitmap thumb(Store.Entry e) {
+        String key = e.id + ":" + e.updated;
+        Bitmap b = thumbs.get(key);
+        if (b != null) return b;
+        loader.execute(() -> {
+            Bitmap loaded = null;
+            File f = Store.thumbFile(this, e.id);
+            if (f.exists()) loaded = BitmapFactory.decodeFile(f.getPath());
+            if (loaded == null) {
+                try (InputStream in = getAssets().open("art/" + e.dir + "/thumb.png")) {
+                    loaded = BitmapFactory.decodeStream(in);
+                } catch (Exception ignored) {
+                }
+            }
+            if (loaded != null) {
+                final Bitmap fin = loaded;
+                ui.post(() -> {
+                    thumbs.put(key, fin);
+                    View root = getWindow().getDecorView();
+                    root.invalidate();
+                    invalidateAll(root);
+                });
+            }
+        });
+        return null;
+    }
+
+    private static void invalidateAll(View v) {
+        v.invalidate();
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) invalidateAll(g.getChildAt(i));
+        }
+    }
+
+    // =================================================================== colouring
+
+    private void openArt(Store.Entry e) {
+        FrameLayout wait = new FrameLayout(this);
+        wait.setBackground(new ImperialBackdrop(getResources().getDisplayMetrics().density));
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER);
+        ProgressBar spin = new ProgressBar(this);
+        box.addView(spin);
+        TextView t = new TextView(this);
+        t.setText("Ouverture de " + e.title + "…");
+        t.setTextColor(Theme.GOLD_LIGHT);
+        t.setTypeface(Theme.SERIF);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        t.setPadding(0, Theme.dpi(this, 14), 0, 0);
+        box.addView(t);
+        wait.addView(box, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        setContentView(wait);
+        loader.execute(() -> {
+            try {
+                Art art;
+                try (InputStream in = getAssets().open("art/" + e.dir + "/art.bin")) {
+                    art = Art.read(in);
+                }
+                byte[] paint = Store.loadPaint(this, e.id, art.w * art.h);
+                ui.post(() -> showPage(e, art, paint));
+            } catch (Throwable error) {
+                ui.post(() -> {
+                    library();
+                    message("Ce coloriage n’a pas pu s’ouvrir", "Ta progression n’a pas été touchée. Détail : " + error);
+                });
+            }
+        });
+    }
+
+    private void showPage(Store.Entry e, Art art, byte[] paint) {
+        open = e;
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        int[] colors = e.custom != null ? e.custom : art.palette;
+        try {
+            page = new ColoringView(this, art, paint, colors);
+        } catch (OutOfMemoryError oom) {
+            library();
+            message("Mémoire insuffisante", "Ferme les autres applications puis réessaie. Ta progression n’a pas été touchée.");
+            return;
+        }
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Theme.PLUM_DARK);
+
+        // --- top bar
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setBackgroundColor(Theme.PLUM);
+        int p8 = Theme.dpi(this, 8);
+        top.setPadding(p8, p8, p8, p8);
+        TextView back = Theme.button(this, "‹ Bibliothèque", false);
+        back.setOnClickListener(v -> closePage());
+        top.addView(back);
+        TextView title = new TextView(this);
+        title.setText(e.title);
+        title.setTextColor(Theme.GOLD_LIGHT);
+        title.setTypeface(Theme.SERIF_BOLD);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
+        title.setPadding(Theme.dpi(this, 16), 0, Theme.dpi(this, 8), 0);
+        title.setSingleLine(true);
+        top.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        progressText = new TextView(this);
+        progressText.setTextColor(Theme.CREAM);
+        progressText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        progressText.setPadding(Theme.dpi(this, 8), 0, Theme.dpi(this, 12), 0);
+        top.addView(progressText);
+        TextView undo = Theme.button(this, "↶ Annuler", false);
+        undo.setOnClickListener(v -> page.undo());
+        TextView redo = Theme.button(this, "↷", false);
+        redo.setOnClickListener(v -> page.redo());
+        top.addView(undo);
+        top.addView(gap());
+        top.addView(redo);
+        root.addView(top);
+
+        // --- tools row
+        HorizontalScrollView toolScroll = new HorizontalScrollView(this);
+        toolScroll.setHorizontalScrollBarEnabled(false);
+        toolScroll.setBackgroundColor(0xff240c1c);
+        LinearLayout tools = new LinearLayout(this);
+        tools.setGravity(Gravity.CENTER_VERTICAL);
+        tools.setPadding(p8, Theme.dpi(this, 6), p8, Theme.dpi(this, 6));
+        toolScroll.addView(tools);
+        final List<TextView> toolButtons = new ArrayList<>();
+        String[] toolNames = {"Pinceau", "Remplir une case", "Gomme"};
+        ColoringView.Tool[] toolValues = {ColoringView.Tool.BRUSH, ColoringView.Tool.FILL, ColoringView.Tool.ERASER};
+        for (int k = 0; k < 3; k++) {
+            final ColoringView.Tool tool = toolValues[k];
+            final TextView b = Theme.button(this, toolNames[k], k == 0);
+            b.setOnClickListener(v -> {
+                page.tool = tool;
+                for (TextView o : toolButtons) Theme.style(o, o == b);
+            });
+            toolButtons.add(b);
+            tools.addView(b);
+            tools.addView(gap());
+        }
+        TextView sizeLabel = new TextView(this);
+        sizeLabel.setText("Taille");
+        sizeLabel.setTextColor(Theme.CREAM);
+        sizeLabel.setPadding(Theme.dpi(this, 10), 0, Theme.dpi(this, 4), 0);
+        tools.addView(sizeLabel);
+        SeekBar size = new SeekBar(this);
+        size.setMax(58);
+        size.setProgress((int) page.brushDp - 2);
+        size.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar s, int v, boolean u) { page.brushDp = v + 2; }
+            @Override public void onStartTrackingTouch(SeekBar s) {}
+            @Override public void onStopTrackingTouch(SeekBar s) {}
+        });
+        tools.addView(size, new LinearLayout.LayoutParams(Theme.dpi(this, 170), ViewGroup.LayoutParams.WRAP_CONTENT));
+        final String[] guardNames = {"Protection : seulement le n° choisi", "Protection : case par case", "Sans protection"};
+        final TextView guard = Theme.button(this, guardNames[0], false);
+        guard.setOnClickListener(v -> {
+            int next = (page.guard.ordinal() + 1) % 3;
+            page.guard = ColoringView.Guard.values()[next];
+            guard.setText(guardNames[next]);
+        });
+        tools.addView(guard);
+        tools.addView(gap());
+        final TextView spot = Theme.button(this, "Repérer les cases", false);
+        spot.setOnClickListener(v -> {
+            page.setHighlight(!page.highlight);
+            Theme.style(spot, page.highlight);
+        });
+        tools.addView(spot);
+        tools.addView(gap());
+        TextView palette = Theme.button(this, "Ma couleur", false);
+        palette.setOnClickListener(v -> editColor(page.selected));
+        tools.addView(palette);
+        tools.addView(gap());
+        TextView fitBtn = Theme.button(this, "Page entière", false);
+        fitBtn.setOnClickListener(v -> page.fit());
+        tools.addView(fitBtn);
+        if (e.test) {
+            tools.addView(gap());
+            final TextView compare = Theme.button(this, "Avant / Après", false);
+            compare.setOnClickListener(v -> {
+                page.setShowResult(!page.showResult);
+                Theme.style(compare, page.showResult);
+            });
+            tools.addView(compare);
+            tools.addView(gap());
+            TextView auto = Theme.button(this, "Tout colorier (test)", false);
+            auto.setOnClickListener(v -> page.autoFill());
+            tools.addView(auto);
+            tools.addView(gap());
+            TextView restart = Theme.button(this, "Recommencer", false);
+            restart.setOnClickListener(v -> new AlertDialog.Builder(this)
+                    .setMessage("Effacer ce coloriage test et repartir de la page vierge ?")
+                    .setPositiveButton("Effacer", (d, w) -> {
+                        Store.reset(this, e.id);
+                        e.progress = 0;
+                        e.updated = 0;
+                        page.release();
+                        page = null;
+                        openArt(e);
+                    })
+                    .setNegativeButton("Annuler", null).show());
+            tools.addView(restart);
+        }
+        root.addView(toolScroll);
+
+        root.addView(page, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+
+        bar = new PaletteBar(this, page.colors);
+        bar.setBackgroundColor(Theme.PLUM);
+        bar.listener = new PaletteBar.Listener() {
+            @Override public void onPick(int k) { page.select(k); refreshBar(); }
+            @Override public void onEdit(int k) { page.select(k); refreshBar(); editColor(k); }
+        };
+        root.addView(bar);
+
+        page.listener = new ColoringView.Listener() {
+            @Override public void onProgress(float f) { showProgress(f); }
+            @Override public void onNumberTapped(int k) {
+                Toast.makeText(MainActivity.this, "Cette case porte le n° " + (k + 1), Toast.LENGTH_SHORT).show();
+            }
+            @Override public void onCompleted() { celebrate(); }
+            @Override public void onChanged() {
+                dirty = true;
+                ui.removeCallbacks(autosave);
+                ui.postDelayed(autosave, 8000);
+                barRefreshSoon();
+            }
+        };
+        setContentView(root);
+        showProgress(page.progress());
+        refreshBar();
+    }
+
+    private final Runnable barRefresh = this::refreshBar;
+
+    private void barRefreshSoon() {
+        ui.removeCallbacks(barRefresh);
+        ui.postDelayed(barRefresh, 250);
+    }
+
+    private void refreshBar() {
+        if (page == null) return;
+        float[] done = new float[page.colors.length];
+        for (int k = 0; k < done.length; k++) done[k] = page.colorProgress(k);
+        bar.update(page.colors, done, page.selected);
+    }
+
+    private void showProgress(float f) {
+        if (progressText != null) progressText.setText(String.format(java.util.Locale.FRANCE, "%.1f %%", Math.min(100f, f * 100)));
+    }
+
+    private View gap() {
+        View v = new View(this);
+        v.setLayoutParams(new LinearLayout.LayoutParams(Theme.dpi(this, 8), 1));
+        return v;
+    }
+
+    private void editColor(int k) {
+        if (page == null) return;
+        ColorPicker.show(this, k, page.art.palette[k], page.colors[k], color -> {
+            int[] c = page.colors.clone();
+            c[k] = color;
+            page.setColors(c);
+            open.custom = java.util.Arrays.equals(c, page.art.palette) ? null : c;
+            dirty = true;
+            refreshBar();
+            saveNow();
+        });
+    }
+
+    private void celebrate() {
+        saveNow();
+        AlertDialog.Builder b = new AlertDialog.Builder(this)
+                .setTitle("Bravo !")
+                .setMessage("Le mystère est révélé. Veux-tu voir l’illustration originale ?")
+                .setPositiveButton("Voir l’original", (d, w) -> showOriginal())
+                .setNegativeButton("Plus tard", null);
+        b.show();
+    }
+
+    private void showOriginal() {
+        if (open == null) return;
+        try (InputStream in = getAssets().open("art/" + open.dir + "/source.jpg")) {
+            Bitmap b = BitmapFactory.decodeStream(in);
+            ImageView img = new ImageView(this);
+            img.setImageBitmap(b);
+            img.setAdjustViewBounds(true);
+            img.setBackgroundColor(Theme.PLUM_DARK);
+            new AlertDialog.Builder(this).setView(img).setPositiveButton("Fermer", null).show();
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void saveNow() {
+        ui.removeCallbacks(autosave);
+        if (page == null || open == null || !dirty) return;
+        dirty = false;
+        final byte[] snapshot = page.paint.clone();
+        final Store.Entry e = open;
+        final Art art = page.art;
+        final int[] colors = page.colors.clone();
+        e.progress = page.progress();
+        e.updated = System.currentTimeMillis();
+        io.execute(() -> {
+            try {
+                Store.savePaint(this, e.id, snapshot);
+                Store.writeMeta(this, e);
+                Store.saveThumb(this, e.id, miniature(art, snapshot, colors));
+            } catch (Throwable failure) {
+                ui.post(() -> Toast.makeText(this, "Enregistrement impossible : " + failure.getMessage(), Toast.LENGTH_LONG).show());
+                dirty = true;
+            }
+        });
+    }
+
+    /** Library miniature: paper, her colours and faint lines (still a mystery while unfinished). */
+    static Bitmap miniature(Art art, byte[] paint, int[] colors) {
+        int tw = 360, th = Math.max(1, Math.round(art.h * 360f / art.w));
+        int[] px = new int[tw * th];
+        for (int y = 0; y < th; y++) {
+            int sy = Math.min(art.h - 1, (int) ((y + .5f) * art.h / th));
+            for (int x = 0; x < tw; x++) {
+                int sx = Math.min(art.w - 1, (int) ((x + .5f) * art.w / tw));
+                int i = sy * art.w + sx;
+                int v = paint[i];
+                int c = v == 0 ? Theme.PAPER : colors[v - 1];
+                if (v == 0 && sx + 1 < art.w && art.region(i) != art.region(i + 1)) c = 0xffb4a8b0;
+                px[y * tw + x] = c;
+            }
+        }
+        return Bitmap.createBitmap(px, tw, th, Bitmap.Config.ARGB_8888);
+    }
+
+    private void closePage() {
+        saveNow();
+        if (page != null) {
+            ColoringView old = page;
+            io.execute(() -> ui.post(old::release)); // after the save has copied what it needs
+        }
+        page = null;
+        bar = null;
+        progressText = null;
+        library();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (page != null) closePage();
+        else super.onBackPressed();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        saveNow();
+    }
+
+    // =================================================================== options
+
+    private void options() {
+        String[] items = {"Exporter ma progression (fichier de sauvegarde)", "Importer une sauvegarde", "À propos"};
+        new AlertDialog.Builder(this).setTitle("Options").setItems(items, (d, which) -> {
+            if (which == 0) {
+                Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.setType("application/zip");
+                i.putExtra(Intent.EXTRA_TITLE, "Mystere-Color-sauvegarde.zip");
+                startActivityForResult(i, EXPORT);
+            } else if (which == 1) {
+                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.setType("*/*");
+                startActivityForResult(i, IMPORT);
+            } else {
+                message("Mystère Color 1.0", entries.size() + " coloriages inclus dans l’application, sans connexion. "
+                        + "Ta progression est enregistrée automatiquement sur la tablette.");
+            }
+        }).show();
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (result != RESULT_OK || data == null || data.getData() == null) return;
+        final Uri uri = data.getData();
+        io.execute(() -> {
+            try {
+                if (request == EXPORT) {
+                    try (OutputStream out = getContentResolver().openOutputStream(uri)) {
+                        Store.exportAll(this, out);
+                    }
+                    ui.post(() -> message("Sauvegarde créée", "Garde ce fichier en lieu sûr (Drive, ordinateur…)."));
+                } else if (request == IMPORT) {
+                    int n;
+                    try (InputStream in = getContentResolver().openInputStream(uri)) {
+                        n = Store.importAll(this, in);
+                    }
+                    final int count = n;
+                    ui.post(() -> {
+                        for (Store.Entry e : entries) Store.readMeta(this, e);
+                        thumbs.evictAll();
+                        library();
+                        message("Sauvegarde restaurée", count + " coloriage(s) récupéré(s).");
+                    });
+                }
+            } catch (Exception e) {
+                ui.post(() -> message("Opération impossible", String.valueOf(e.getMessage())));
+            }
+        });
+    }
+
+    private void reportPreviousCrash() {
+        final File f = App.crashFile(this);
+        if (!f.exists()) return;
+        new AlertDialog.Builder(this)
+                .setTitle("L’application s’était fermée")
+                .setMessage("Ta progression est enregistrée au fur et à mesure, elle est protégée.")
+                .setPositiveButton("OK", (d, w) -> f.delete())
+                .setNeutralButton("Voir le détail", (d, w) -> {
+                    try (InputStream in = new java.io.FileInputStream(f)) {
+                        message("Détail technique", Store.readAll(in));
+                    } catch (Exception ignored) {
+                    }
+                    f.delete();
+                }).show();
+    }
+
+    private void message(String title, String text) {
+        if (isFinishing()) return;
+        new AlertDialog.Builder(this).setTitle(title).setMessage(text).setPositiveButton("OK", null).show();
+    }
+
+    private void fatal(String text, Throwable e) {
+        TextView t = new TextView(this);
+        t.setText(text + "\n\n" + e);
+        t.setTextColor(Theme.CREAM);
+        t.setBackgroundColor(Theme.PLUM_DARK);
+        t.setPadding(40, 40, 40, 40);
+        setContentView(t);
+    }
+}
