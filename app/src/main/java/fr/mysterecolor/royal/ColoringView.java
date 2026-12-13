@@ -128,7 +128,7 @@ final class ColoringView extends View {
         paperPaint.setColor(Theme.PAPER);
         linePaint.setColor(0xff7d6c78);
         hilitePaint.setColor(0xffe0b45c);
-        hilitePaint.setAlpha(255);
+        hilitePaint.setAlpha(110);
         framePaint.setStyle(Paint.Style.STROKE);
         framePaint.setColor(Theme.GOLD);
         numberPaint.setTextAlign(Paint.Align.CENTER);
@@ -521,18 +521,7 @@ final class ColoringView extends View {
 
     private int hilitePixel(int i) {
         int r = art.region(i);
-        if (art.colorOf(r) != selected) return 0;
-        // the outline of each cell of this number, clearly drawn (coloured or not)
-        int x = i % art.w, y = i / art.w;
-        // gold line only where this number meets a cell of ANOTHER number (not between two
-        // cells of the same number), so the whole zone to colour is outlined, without a grid
-        boolean border = (x > 0 && art.colorOf(art.region(i - 1)) != selected)
-                || (x < art.w - 1 && art.colorOf(art.region(i + 1)) != selected)
-                || (y > 0 && art.colorOf(art.region(i - art.w)) != selected)
-                || (y < art.h - 1 && art.colorOf(art.region(i + art.w)) != selected);
-        if (border) return 0xf0000000;
-        // inside: only blank parts are lit, so a colour that slightly overlaps is not tinted
-        return paint[i] == 0 ? 0x6e000000 : 0;
+        return art.colorOf(r) == selected && paint[i] - 1 != selected ? 0xff000000 : 0;
     }
 
     private void rebuildHilite() {
@@ -644,10 +633,7 @@ final class ColoringView extends View {
             hiVisible.set(visible.left * F, visible.top * F, visible.right * F, visible.bottom * F);
             paintTiles.draw(c, tilePaint, hiVisible);
             c.restore();
-            // cell spotting turns itself off when zoomed out (more than about a third of the page
-            // on screen), so the shapes of the drawing are not given away
-            boolean zoomedIn = visible.width() < art.w * 0.35f || visible.height() < art.h * 0.35f;
-            if (hiliteTiles != null && zoomedIn) hiliteTiles.draw(c, hilitePaint, visible);
+            if (hiliteTiles != null) hiliteTiles.draw(c, hilitePaint, visible);
             linePaint.setFilterBitmap(smooth);
             linePaint.setAlpha(scale < 0.5f ? 150 : 255);
             lineTiles.draw(c, linePaint, visible);
