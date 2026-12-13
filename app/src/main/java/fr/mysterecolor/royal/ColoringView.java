@@ -103,7 +103,10 @@ final class ColoringView extends View {
                 smoothPaint = new SmoothPaint(paintTiles, Theme.PAPER);
             } catch (Throwable t) {
                 smoothPaint = null; // falls back to the plain, smoothed bitmap
+                renderError = String.valueOf(t.getMessage());
             }
+        } else {
+            renderError = "Android " + android.os.Build.VERSION.RELEASE + " (il faut Android 13 ou plus)";
         }
         lineTiles = new Tiles(art.w, art.h, Bitmap.Config.ALPHA_8);
         lineTiles.refreshAll(i -> (lines[i] & 0xff) << 24);
@@ -144,6 +147,8 @@ final class ColoringView extends View {
 
     /** Smooth edges and a felt / pencil / paint look, drawn by the graphics chip (Android 13+). */
     private SmoothPaint smoothPaint;
+    /** Why the smooth rendering is not available, if it is not. */
+    String renderError;
 
     /** 0 = peinture, 1 = feutre, 2 = crayon. */
     void setRenderMode(int mode) {

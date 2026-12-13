@@ -484,7 +484,13 @@ public final class MainActivity extends Activity {
         });
         tools.addView(contours);
         tools.addView(gap());
-        if (page.hasRenderModes()) {
+        if (!page.hasRenderModes()) {
+            final TextView render = Theme.button(this, "Rendu : indisponible", false);
+            render.setOnClickListener(v -> message("Rendu indisponible",
+                    "Les bords lisses et les rendus peinture / feutre / crayon n’ont pas pu démarrer sur cette tablette.\n\nDétail : " + page.renderError));
+            tools.addView(render);
+            tools.addView(gap());
+        } else {
             final String[] looks = {"Rendu : peinture", "Rendu : feutre", "Rendu : crayon"};
             final android.content.SharedPreferences prefs = getSharedPreferences("reglages", MODE_PRIVATE);
             final int[] look = {Math.max(0, Math.min(2, prefs.getInt("rendu", 1)))};
