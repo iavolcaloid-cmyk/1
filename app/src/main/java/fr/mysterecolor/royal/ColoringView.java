@@ -713,6 +713,13 @@ final class ColoringView extends View {
 
     // S Pen hovering: the cell under the pen is outlined in gold and its number is shown
     private int hoverRegion;
+    /** The S Pen hover (number shown and cell outlined) can be turned off. */
+    boolean hoverEnabled = true;
+
+    void setHoverEnabled(boolean on) {
+        hoverEnabled = on;
+        if (!on) setHoverRegion(0);
+    }
     private final Path hoverPath = new Path();
     private final Paint hoverPaint = new Paint();
 
@@ -727,7 +734,7 @@ final class ColoringView extends View {
             int ix = (int) pt[0], iy = (int) pt[1];
             if (ix >= 0 && iy >= 0 && ix < art.w && iy < art.h) r = art.region(iy * art.w + ix);
         }
-        setHoverRegion(r);
+        setHoverRegion(hoverEnabled ? r : 0);
         return true;
     }
 

@@ -375,7 +375,7 @@ public final class MainActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         int[] colors = !e.test && e.locked && e.custom != null ? e.custom.clone() : art.palette;
         final android.content.SharedPreferences prefs = prefs();
-        ColoringView.initialRenderMode = Math.max(0, Math.min(2, prefs.getInt("rendu", 1)));
+        ColoringView.initialRenderMode = 0; // plain colour (the felt / pencil looks were removed)
         try {
             page = new ColoringView(this, art, paint, colors);
         } catch (OutOfMemoryError oom) {
@@ -390,6 +390,7 @@ public final class MainActivity extends Activity {
         page.brushDp = Math.max(0.5f, Math.min(120f, prefs.getFloat("taille", page.brushDp)));
         if (prefs.getBoolean("gomme", false)) page.tool = ColoringView.Tool.ERASER;
         if (prefs.getBoolean("contours", false)) page.setLinesAlways(true);
+        page.hoverEnabled = prefs.getBoolean("survol", true);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackground(new ImperialBackdrop(getResources().getDisplayMetrics().density));
@@ -532,15 +533,14 @@ public final class MainActivity extends Activity {
         });
         tools.addView(contours);
         tools.addView(gap());
-        final String[] looks = {"Rendu : peinture", "Rendu : feutre", "Rendu : crayon"};
-        final TextView render = Theme.button(this, looks[page.renderMode()], false);
-        render.setOnClickListener(v -> {
-            int next = (page.renderMode() + 1) % 3;
-            page.setRenderMode(next);
-            render.setText(looks[next]);
-            prefs().edit().putInt("rendu", next).apply();
+        final TextView hoverBtn = Theme.button(this, page.hoverEnabled ? "Survol : oui" : "Survol : non", page.hoverEnabled);
+        hoverBtn.setOnClickListener(v -> {
+            page.setHoverEnabled(!page.hoverEnabled);
+            hoverBtn.setText(page.hoverEnabled ? "Survol : oui" : "Survol : non");
+            Theme.style(hoverBtn, page.hoverEnabled);
+            prefs().edit().putBoolean("survol", page.hoverEnabled).apply();
         });
-        tools.addView(render);
+        tools.addView(hoverBtn);
         tools.addView(gap());
         TextView palette = Theme.button(this, "Ma couleur", false);
         palette.setOnClickListener(v -> editColor(page.selected));
