@@ -400,19 +400,28 @@ public final class MainActivity extends Activity {
         TextView fitBtn = Theme.button(this, "Page entière", false);
         fitBtn.setOnClickListener(v -> page.fit());
         tools.addView(fitBtn);
+        LinearLayout testRow = null;
         if (e.test) {
-            tools.addView(gap());
+            testRow = new LinearLayout(this);
+            testRow.setGravity(Gravity.CENTER);
+            testRow.setBackgroundColor(Theme.PLUM);
+            testRow.setPadding(p8, Theme.dpi(this, 4), p8, Theme.dpi(this, 6));
+            TextView hint = new TextView(this);
+            hint.setText("Coloriage test : vérifie la page vierge et le résultat final  ");
+            hint.setTextColor(Theme.GOLD_LIGHT);
+            hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            testRow.addView(hint);
             final TextView compare = Theme.button(this, "Avant / Après", false);
             compare.setOnClickListener(v -> {
                 page.setShowResult(!page.showResult);
                 Theme.style(compare, page.showResult);
             });
-            tools.addView(compare);
-            tools.addView(gap());
+            testRow.addView(compare);
+            testRow.addView(gap());
             TextView auto = Theme.button(this, "Tout colorier (test)", false);
             auto.setOnClickListener(v -> page.autoFill());
-            tools.addView(auto);
-            tools.addView(gap());
+            testRow.addView(auto);
+            testRow.addView(gap());
             TextView restart = Theme.button(this, "Recommencer", false);
             restart.setOnClickListener(v -> new AlertDialog.Builder(this)
                     .setMessage("Effacer ce coloriage test et repartir de la page vierge ?")
@@ -425,9 +434,10 @@ public final class MainActivity extends Activity {
                         openArt(e);
                     })
                     .setNegativeButton("Annuler", null).show());
-            tools.addView(restart);
+            testRow.addView(restart);
         }
         root.addView(toolScroll);
+        if (testRow != null) root.addView(testRow);
 
         root.addView(page, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
