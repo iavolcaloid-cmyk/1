@@ -40,6 +40,7 @@ public final class MainActivity extends Activity {
     private PaletteBar bar;
     private TextView progressText;
     private TextView compareBtn;
+    private TextView hoverText;
     private Film openFilm;
     private long timeBase;
     private int strokeBase;
@@ -414,6 +415,13 @@ public final class MainActivity extends Activity {
         progressText.setTextColor(Theme.CREAM);
         progressText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         progressText.setPadding(Theme.dpi(this, 8), 0, Theme.dpi(this, 12), 0);
+        hoverText = new TextView(this);
+        hoverText.setTextColor(Theme.GOLD_LIGHT);
+        hoverText.setTypeface(Theme.SERIF_BOLD);
+        hoverText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        hoverText.setGravity(Gravity.CENTER_VERTICAL);
+        hoverText.setPadding(Theme.dpi(this, 8), 0, Theme.dpi(this, 8), 0);
+        top.addView(hoverText);
         top.addView(progressText);
         TextView undo = Theme.button(this, "↶ Annuler", false);
         undo.setOnClickListener(v -> page.undo());
@@ -604,6 +612,7 @@ public final class MainActivity extends Activity {
                 Toast.makeText(MainActivity.this, "Cette case porte le n° " + (k + 1), Toast.LENGTH_SHORT).show();
             }
             @Override public void onCompleted() { celebrate(); }
+            @Override public void onHover(int k) { showHover(k); }
             @Override public void onChanged() {
                 dirty = true;
                 ui.removeCallbacks(autosave);
@@ -628,6 +637,25 @@ public final class MainActivity extends Activity {
         float[] done = new float[page.colors.length];
         for (int k = 0; k < done.length; k++) done[k] = page.colorProgress(k);
         bar.update(page.colors, done, page.selected);
+    }
+
+    /** Number of the cell under the S Pen, with a dot of its colour. */
+    private void showHover(int k) {
+        if (hoverText == null || page == null) return;
+        if (k < 0) {
+            hoverText.setText("");
+            hoverText.setCompoundDrawables(null, null, null, null);
+            return;
+        }
+        hoverText.setText("Case n° " + (k + 1));
+        android.graphics.drawable.GradientDrawable dot = new android.graphics.drawable.GradientDrawable();
+        dot.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        dot.setColor(page.colors[k]);
+        dot.setStroke(Theme.dpi(this, 1), Theme.GOLD);
+        int s = Theme.dpi(this, 18);
+        dot.setBounds(0, 0, s, s);
+        hoverText.setCompoundDrawables(dot, null, null, null);
+        hoverText.setCompoundDrawablePadding(Theme.dpi(this, 8));
     }
 
     private void showProgress(float f) {
