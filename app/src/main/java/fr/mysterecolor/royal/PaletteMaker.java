@@ -57,7 +57,10 @@ final class PaletteMaker {
         LinearLayout root = new LinearLayout(a);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackground(new ImperialBackdrop(d));
-        root.setPadding(Theme.dpi(a, 96), Theme.dpi(a, 18), Theme.dpi(a, 96), Theme.dpi(a, 18));
+        int screenDp = a.getResources().getConfiguration().screenWidthDp;
+        boolean narrow = screenDp < 1000; // portrait tablet (about 800 dp wide)
+        int sidePad = narrow ? 44 : 96;
+        root.setPadding(Theme.dpi(a, sidePad), Theme.dpi(a, 18), Theme.dpi(a, sidePad), Theme.dpi(a, 18));
 
         // --- heading
         LinearLayout top = new LinearLayout(a);
@@ -78,7 +81,7 @@ final class PaletteMaker {
         TextView sub = new TextView(a);
         sub.setText(e.title + "  ·  pour chaque numéro, refais la couleur proposée ou choisis ta propre nuance");
         sub.setTextColor(Theme.CREAM);
-        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, narrow ? 13 : 14);
         sub.setGravity(Gravity.CENTER);
         titles.addView(sub);
         top.addView(titles, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
@@ -93,6 +96,7 @@ final class PaletteMaker {
         // --- editor + actions
         LinearLayout middle = new LinearLayout(a);
         middle.setGravity(Gravity.CENTER_HORIZONTAL);
+        if (narrow) middle.setOrientation(LinearLayout.VERTICAL);
         ScrollView scroll = new ScrollView(a);
         LinearLayout card = new LinearLayout(a);
         card.setOrientation(LinearLayout.VERTICAL);
@@ -100,13 +104,17 @@ final class PaletteMaker {
         card.setBackground(Theme.card(a, 0xee2c1021));
         editor = new ColorPicker.Editor(a, true);
         card.addView(editor.view);
-        scroll.addView(card);
-        middle.addView(scroll, new LinearLayout.LayoutParams(Theme.dpi(a, 560), ViewGroup.LayoutParams.MATCH_PARENT));
+        if (!narrow) {
+            scroll.addView(card);
+            int availDp = screenDp - 2 * sidePad;
+            int editorDp = Math.min(560, availDp * 55 / 100);
+            middle.addView(scroll, new LinearLayout.LayoutParams(Theme.dpi(a, editorDp), ViewGroup.LayoutParams.MATCH_PARENT));
+        }
 
         LinearLayout side = new LinearLayout(a);
         side.setOrientation(LinearLayout.VERTICAL);
         side.setGravity(Gravity.CENTER);
-        side.setPadding(Theme.dpi(a, 28), 0, 0, 0);
+        side.setPadding(narrow ? 0 : Theme.dpi(a, 28), narrow ? Theme.dpi(a, 6) : 0, 0, 0);
         TextView help = new TextView(a);
         help.setText("La couleur proposée vient de l’illustration d’origine.\n"
                 + "Tu peux la refaire à l’identique, t’en approcher ou inventer ta propre couleur : "
@@ -116,12 +124,12 @@ final class PaletteMaker {
         help.setTextColor(Theme.CREAM);
         help.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         help.setLineSpacing(0, 1.15f);
-        side.addView(help);
+        if (!narrow) side.addView(help);
         accept = Theme.button(a, "Valider cette couleur", true);
         accept.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
         accept.setOnClickListener(v -> validate());
         LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Theme.dpi(a, 56));
-        ap.topMargin = Theme.dpi(a, 22);
+        ap.topMargin = Theme.dpi(a, narrow ? 12 : 22);
         side.addView(accept, ap);
         lock = Theme.button(a, "Verrouiller ma palette et colorier", false);
         lock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
@@ -129,7 +137,22 @@ final class PaletteMaker {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Theme.dpi(a, 52));
         lp.topMargin = Theme.dpi(a, 12);
         side.addView(lock, lp);
-        middle.addView(side, new LinearLayout.LayoutParams(Theme.dpi(a, 420), ViewGroup.LayoutParams.MATCH_PARENT));
+        if (narrow) {
+            // portrait: editor on top, actions below, all in one vertical scroll
+            LinearLayout stack = new LinearLayout(a);
+            stack.setOrientation(LinearLayout.VERTICAL);
+            stack.addView(card, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            stack.addView(side, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            help.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            help.setPadding(0, Theme.dpi(a, 14), 0, Theme.dpi(a, 8));
+            stack.addView(help);
+            scroll.addView(stack);
+            middle.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        } else {
+            int availDp = screenDp - 2 * sidePad;
+            int sideDp = Math.min(420, availDp - Math.min(560, availDp * 55 / 100));
+            middle.addView(side, new LinearLayout.LayoutParams(Theme.dpi(a, sideDp), ViewGroup.LayoutParams.MATCH_PARENT));
+        }
         LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1);
         mp.topMargin = p8;
         mp.bottomMargin = p8;

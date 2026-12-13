@@ -430,11 +430,7 @@ final class ColoringView extends View {
         }
         c.restore();
         if (!showResult) drawNumbers(c);
-        if (hoverX >= 0) {
-            float rr = brushDp * density;
-            cursorPaint.setColor(tool == Tool.ERASER ? 0xff8a7a84 : colors[selected]);
-            c.drawCircle(hoverX, hoverY, rr, cursorPaint);
-        }
+        // no brush ring: the S Pen already shows its own pointer
     }
 
     private final float[] pt = new float[2];

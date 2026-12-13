@@ -41,6 +41,8 @@ public final class MainActivity extends Activity {
     private TextView progressText;
     private boolean dirty;
     private final Runnable autosave = this::saveNow;
+    /** Rebuilds the screen on display when the tablet is turned. */
+    private Runnable relayout;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -63,8 +65,15 @@ public final class MainActivity extends Activity {
 
     // =================================================================== library
 
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration c) {
+        super.onConfigurationChanged(c);
+        if (relayout != null) relayout.run();
+    }
+
     private void library() {
         open = null;
+        relayout = this::library;
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         FrameLayout root = new FrameLayout(this);
         root.setBackground(new ImperialBackdrop(getResources().getDisplayMetrics().density));
@@ -294,6 +303,7 @@ public final class MainActivity extends Activity {
         box.addView(t);
         wait.addView(box, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(wait);
+        relayout = null;
         loader.execute(() -> {
             try {
                 Art art;
@@ -316,6 +326,7 @@ public final class MainActivity extends Activity {
 
     private void showPalette(Store.Entry e, Art art, byte[] paint) {
         open = null;
+        relayout = () -> showPalette(e, art, paint);
         PaletteMaker maker = new PaletteMaker(this, e, art.palette, new PaletteMaker.Callbacks() {
             @Override public void back() { library(); }
             @Override public void save() {
@@ -334,6 +345,7 @@ public final class MainActivity extends Activity {
 
     private void showPage(Store.Entry e, Art art, byte[] paint) {
         open = e;
+        relayout = null; // the page stretches by itself
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         int[] colors = !e.test && e.locked && e.custom != null ? e.custom.clone() : art.palette;
         try {
