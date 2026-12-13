@@ -15,7 +15,7 @@ import android.view.animation.LinearInterpolator;
  * small compressed array instead of millions of stroke points.
  */
 final class ColoringView extends View {
-    enum Tool { BRUSH, FILL, ERASER }
+    enum Tool { BRUSH, ERASER }
     enum Guard { NUMBER, CELL, FREE }
 
     interface Listener {
@@ -34,6 +34,7 @@ final class ColoringView extends View {
     float brushDp = 14;
     boolean highlight = false;
     boolean showResult = false;       // "Après" preview
+    boolean linesAlways = false;      // option: keep cell outlines visible under the colour
     Listener listener;
 
     private final int[] regionCorrect;
@@ -57,6 +58,7 @@ final class ColoringView extends View {
     private final Paint hilitePaint = new Paint(Paint.FILTER_BITMAP_FLAG);
     private final Paint paperPaint = new Paint();
     private final Paint framePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint shadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint numberPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
     private final Paint cursorPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
@@ -151,30 +153,42 @@ final class ColoringView extends View {
 
     // ------------------------------------------------------------------ lines
 
-    /** Mosaic lines vanish between finished cells of the same number: the picture appears. */
+    /**
+     * Mosaic lines vanish as soon as colour is laid: a correctly coloured pixel (or any pixel
+     * of a finished cell) never shows a line, so the picture appears without the mosaic.
+     * Cells not yet coloured keep a clean one-pixel outline.
+     */
     private void computeLines(int x0, int y0, int x1, int y1) {
         x0 = Math.max(0, x0);
         y0 = Math.max(0, y0);
         x1 = Math.min(art.w, x1);
         y1 = Math.min(art.h, y1);
-        int w = art.w;
+        int w = art.w, h = art.h;
         for (int y = y0; y < y1; y++) {
             int i = y * w + x0;
             for (int x = x0; x < x1; x++, i++) {
-                int r = art.region(i), v = 0;
-                if (x + 1 < w) v = Math.max(v, edge(r, art.region(i + 1)));
-                if (y + 1 < art.h) v = Math.max(v, edge(r, art.region(i + w)));
+                int v = 0;
+                if (!covered(i)) {
+                    int r = art.region(i);
+                    if ((x + 1 < w && art.region(i + 1) != r) || (y + 1 < h && art.region(i + w) != r)) v = 200;
+                    else if ((x > 0 && art.region(i - 1) != r && covered(i - 1))
+                            || (y > 0 && art.region(i - w) != r && covered(i - w))) v = 200;
+                }
                 lines[i] = (byte) v;
             }
         }
     }
 
-    private int edge(int a, int b) {
-        if (a == b) return 0;
-        boolean da = regionDone[a], db = regionDone[b];
-        if (da && db) return 0;          // both finished: the picture shows without the mosaic
-        if (da || db) return 150;
-        return 210;
+    /** Like on paper: wherever colour is laid, the printed outline disappears under it. */
+    private boolean covered(int i) {
+        return !linesAlways && paint[i] != 0;
+    }
+
+    void setLinesAlways(boolean on) {
+        linesAlways = on;
+        computeLines(0, 0, art.w, art.h);
+        lineTiles.refreshAll(i -> (lines[i] & 0xff) << 24);
+        invalidate();
     }
 
     // ------------------------------------------------------------ painting
@@ -251,6 +265,11 @@ final class ColoringView extends View {
     /** Pushes pending changes to the screen tiles. */
     private void flush() {
         if (dx1 >= 0) {
+            // lines follow the colour pixel by pixel
+            lx0 = Math.min(lx0, dx0 - 1);
+            ly0 = Math.min(ly0, dy0 - 1);
+            lx1 = Math.max(lx1, dx1 + 1);
+            ly1 = Math.max(ly1, dy1 + 1);
             paintTiles.refresh(this::paintPixel, dx0, dy0, dx1 + 1, dy1 + 1);
             if (hiliteTiles != null) hiliteTiles.refresh(this::hilitePixel, dx0, dy0, dx1 + 1, dy1 + 1);
             dx0 = dy0 = Integer.MAX_VALUE;
@@ -380,16 +399,23 @@ final class ColoringView extends View {
 
     @Override
     protected void onDraw(Canvas c) {
-        c.drawColor(Theme.PLUM_DARK);
         if (!fitted) fit();
         matrix.invert(inverse);
         visible.set(0, 0, getWidth(), getHeight());
         inverse.mapRect(visible);
         c.save();
         c.concat(matrix);
-        framePaint.setStrokeWidth(2 * density / scale);
-        float m = 3 * density / scale;
-        c.drawRect(-m, -m, art.w + m, art.h + m, framePaint);
+        // gilded mount around the page: a shadow, a broad gold band and a fine inner rule
+        float px = density / scale;
+        shadowPaint.setColor(0x66000000);
+        c.drawRect(-10 * px, -6 * px, art.w + 10 * px, art.h + 14 * px, shadowPaint);
+        framePaint.setStyle(Paint.Style.STROKE);
+        framePaint.setShader(Ornament.gold(-12 * px, -12 * px, art.w * .25f, art.h * .25f));
+        framePaint.setStrokeWidth(5 * px);
+        c.drawRect(-7 * px, -7 * px, art.w + 7 * px, art.h + 7 * px, framePaint);
+        framePaint.setStrokeWidth(1.2f * px);
+        c.drawRect(-2 * px, -2 * px, art.w + 2 * px, art.h + 2 * px, framePaint);
+        framePaint.setShader(null);
         c.drawRect(0, 0, art.w, art.h, paperPaint);
         boolean smooth = scale < 2.5f;
         tilePaint.setFilterBitmap(smooth);
@@ -404,7 +430,7 @@ final class ColoringView extends View {
         }
         c.restore();
         if (!showResult) drawNumbers(c);
-        if (hoverX >= 0 && tool != Tool.FILL) {
+        if (hoverX >= 0) {
             float rr = brushDp * density;
             cursorPaint.setColor(tool == Tool.ERASER ? 0xff8a7a84 : colors[selected]);
             c.drawCircle(hoverX, hoverY, rr, cursorPaint);
@@ -421,6 +447,8 @@ final class ColoringView extends View {
             for (int bx = bx0; bx <= bx1; bx++) {
                 for (int r : buckets[by * bucketCols + bx]) {
                     if (regionDone[r]) continue;
+                    // like on paper, the printed number disappears under the colour
+                    if (!linesAlways && paint[art.labelY[r] * art.w + art.labelX[r]] != 0) continue;
                     float size = art.labelR[r] / 10f * scale * 1.2f;
                     if (size < minPx) continue;
                     if (size > maxPx) size = maxPx;
@@ -504,8 +532,9 @@ final class ColoringView extends View {
                 hoverX = stylus ? e.getX() : -1;
                 hoverY = e.getY();
             } else if (action == MotionEvent.ACTION_UP) {
-                if (tool == Tool.FILL || Math.hypot(e.getX() - downX, e.getY() - downY) < 6 * density && tool != Tool.ERASER && guard != Guard.FREE && SystemClock.uptimeMillis() - downTime < 220) {
-                    tapFill(e.getX(), e.getY());
+                if (Math.hypot(e.getX() - downX, e.getY() - downY) < 6 * density && tool != Tool.ERASER
+                        && guard == Guard.NUMBER && SystemClock.uptimeMillis() - downTime < 220) {
+                    tellNumber(e.getX(), e.getY());
                 }
                 endStroke();
                 drawing = false;
@@ -583,14 +612,11 @@ final class ColoringView extends View {
         history.begin();
         lastX = pt[0];
         lastY = pt[1];
-        if (tool != Tool.FILL) {
-            stampAt(lastX, lastY, e.getPressure(), e.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS);
-            flush();
-        }
+        stampAt(lastX, lastY, e.getPressure(), e.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS);
+        flush();
     }
 
     private void strokeTo(float sx, float sy, float pressure, boolean stylus) {
-        if (tool == Tool.FILL) return;
         toImage(sx, sy);
         float x = pt[0], y = pt[1];
         float radius = radius(pressure, stylus);
@@ -618,18 +644,13 @@ final class ColoringView extends View {
         stamp(x, y, radius(pressure, stylus), value, strokeRegion);
     }
 
-    private void tapFill(float sx, float sy) {
+    /** A short tap on a cell of another number tells which number it carries. */
+    private void tellNumber(float sx, float sy) {
         toImage(sx, sy);
         int ix = (int) pt[0], iy = (int) pt[1];
         if (ix < 0 || iy < 0 || ix >= art.w || iy >= art.h) return;
-        int r = art.region(iy * art.w + ix);
-        int number = art.colorOf(r);
-        if (guard == Guard.NUMBER && number != selected) {
-            if (listener != null) listener.onNumberTapped(number);
-            return;
-        }
-        fillRegion(r, selected + 1);
-        flush();
+        int number = art.colorOf(art.region(iy * art.w + ix));
+        if (number != selected && listener != null) listener.onNumberTapped(number);
     }
 
     private void endStroke() {

@@ -23,121 +23,166 @@ final class ColorPicker {
         void onColor(int color);
     }
 
+    /**
+     * The colour editor body, reusable in the dialog and in the "Créer ma palette" screen.
+     * "Couleur proposée" is the colour of the original drawing; "Ma couleur" is free.
+     */
+    static final class Editor {
+        final LinearLayout view;
+        final float[] hsv = new float[3];
+        private int proposed;
+        private final View proposedSwatch, mineSwatch;
+        private final TextView distance, title;
+        private final SvSquare square;
+        private final HueStrip hue;
+        private final TextView[] values = new TextView[3];
+        private final EditText hex;
+        Runnable onChange;
+
+        Editor(Context c, boolean compact) {
+            view = new LinearLayout(c);
+            view.setOrientation(LinearLayout.VERTICAL);
+            title = new TextView(c);
+            title.setTypeface(Theme.SERIF_BOLD);
+            title.setTextColor(Theme.GOLD_LIGHT);
+            title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+            view.addView(title);
+
+            LinearLayout compare = new LinearLayout(c);
+            compare.setPadding(0, Theme.dpi(c, 8), 0, Theme.dpi(c, 6));
+            proposedSwatch = swatch(c, 0xff999999);
+            mineSwatch = swatch(c, 0xff999999);
+            compare.addView(labelled(c, "Couleur proposée", proposedSwatch), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            compare.addView(labelled(c, "Ma couleur", mineSwatch), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            view.addView(compare);
+            distance = new TextView(c);
+            distance.setTextColor(Theme.CREAM);
+            distance.setGravity(Gravity.CENTER);
+            distance.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            view.addView(distance);
+
+            square = new SvSquare(c, hsv);
+            view.addView(square, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Theme.dpi(c, compact ? 170 : 220)));
+            hue = new HueStrip(c, hsv);
+            LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Theme.dpi(c, 34));
+            hp.topMargin = Theme.dpi(c, 10);
+            view.addView(hue, hp);
+
+            final TextView fine = Theme.button(c, "Précision fine : non", false);
+            fine.setOnClickListener(v -> {
+                square.fine = hue.fine = !square.fine;
+                fine.setText(square.fine ? "Précision fine : oui (glisse doucement)" : "Précision fine : non");
+                Theme.style(fine, square.fine);
+            });
+            LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            fp.topMargin = Theme.dpi(c, 8);
+            view.addView(fine, fp);
+
+            final String[] names = {"Teinte", "Saturation", "Luminosité"};
+            final float[] steps = {1f, 0.01f, 0.01f};
+            final float[] max = {359.9f, 1f, 1f};
+            hex = new EditText(c);
+            for (int k = 0; k < 3; k++) {
+                final int ch = k;
+                LinearLayout row = new LinearLayout(c);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                TextView name = new TextView(c);
+                name.setText(names[k]);
+                name.setTextColor(Theme.CREAM);
+                row.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+                TextView minus = Theme.button(c, "−", false), plus = Theme.button(c, "+", false);
+                values[k] = new TextView(c);
+                values[k].setTextColor(Theme.GOLD_LIGHT);
+                values[k].setGravity(Gravity.CENTER);
+                values[k].setMinWidth(Theme.dpi(c, 72));
+                minus.setOnClickListener(v -> { hsv[ch] = Math.max(0, hsv[ch] - steps[ch]); changed(); });
+                plus.setOnClickListener(v -> { hsv[ch] = Math.min(max[ch], hsv[ch] + steps[ch]); changed(); });
+                row.addView(minus);
+                row.addView(values[k]);
+                row.addView(plus);
+                row.setPadding(0, Theme.dpi(c, 4), 0, 0);
+                view.addView(row);
+            }
+            square.onChange = this::changed;
+            hue.onChange = this::changed;
+
+            LinearLayout hexRow = new LinearLayout(c);
+            hexRow.setGravity(Gravity.CENTER_VERTICAL);
+            TextView hexName = new TextView(c);
+            hexName.setText("Code couleur");
+            hexName.setTextColor(Theme.CREAM);
+            hexRow.addView(hexName, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            hex.setTextColor(Theme.GOLD_LIGHT);
+            hex.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
+            hex.setMinWidth(Theme.dpi(c, 130));
+            TextView applyHex = Theme.button(c, "OK", false);
+            applyHex.setOnClickListener(v -> {
+                try {
+                    Color.colorToHSV(Color.parseColor(hex.getText().toString().trim()), hsv);
+                    hex.clearFocus();
+                    changed();
+                } catch (IllegalArgumentException e) {
+                    Toast.makeText(c, "Code invalide (exemple : #C5984F)", Toast.LENGTH_SHORT).show();
+                }
+            });
+            hexRow.addView(hex);
+            hexRow.addView(applyHex);
+            view.addView(hexRow);
+        }
+
+        void set(int number, int proposedColor, int mine) {
+            title.setText("Couleur n° " + (number + 1));
+            proposed = proposedColor;
+            proposedSwatch.setBackground(new ColorDrawable(proposedColor));
+            Color.colorToHSV(mine, hsv);
+            refresh();
+        }
+
+        int color() {
+            return Color.HSVToColor(hsv);
+        }
+
+        private void changed() {
+            refresh();
+            if (onChange != null) onChange.run();
+        }
+
+        private void refresh() {
+            int col = color();
+            mineSwatch.setBackground(new ColorDrawable(col));
+            values[0].setText(Math.round(hsv[0]) + "°");
+            values[1].setText(Math.round(hsv[1] * 100) + " %");
+            values[2].setText(Math.round(hsv[2] * 100) + " %");
+            if (!hex.hasFocus()) hex.setText(String.format("#%06X", col & 0xffffff));
+            double de = deltaE(proposed, col);
+            distance.setText(de < 2 ? "Identique à la couleur proposée"
+                    : de < 6 ? "Très proche de la couleur proposée"
+                    : de < 14 ? "Proche de la couleur proposée"
+                    : "Ta propre nuance");
+            square.invalidate();
+            hue.invalidate();
+        }
+    }
+
     static void show(Context c, int number, int original, int current, Done done) {
         final Dialog dialog = new Dialog(c);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        final float[] hsv = new float[3];
-        Color.colorToHSV(current, hsv);
-
         LinearLayout root = new LinearLayout(c);
         root.setOrientation(LinearLayout.VERTICAL);
         int pad = Theme.dpi(c, 18);
         root.setPadding(pad, pad, pad, pad);
         root.setBackground(Theme.card(c, Theme.PLUM));
-
-        TextView title = new TextView(c);
-        title.setText("Couleur n° " + (number + 1));
-        title.setTypeface(Theme.SERIF_BOLD);
-        title.setTextColor(Theme.GOLD_LIGHT);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
-        root.addView(title);
-
-        // comparison
-        LinearLayout compare = new LinearLayout(c);
-        compare.setPadding(0, Theme.dpi(c, 10), 0, Theme.dpi(c, 10));
-        final View before = swatch(c, original), after = swatch(c, current);
-        compare.addView(labelled(c, "Couleur d’origine", before), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        compare.addView(labelled(c, "Ma couleur", after), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        root.addView(compare);
-        final TextView distance = new TextView(c);
-        distance.setTextColor(Theme.CREAM);
-        distance.setGravity(Gravity.CENTER);
-        root.addView(distance);
-
-        final SvSquare square = new SvSquare(c, hsv);
-        root.addView(square, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Theme.dpi(c, 220)));
-        final HueStrip hue = new HueStrip(c, hsv);
-        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Theme.dpi(c, 34));
-        hp.topMargin = Theme.dpi(c, 10);
-        root.addView(hue, hp);
-
-        final TextView[] values = new TextView[3];
-        final String[] names = {"Teinte", "Saturation", "Luminosité"};
-        final float[] steps = {1f, 0.01f, 0.01f};
-        final float[] max = {359.9f, 1f, 1f};
-        final EditText hex = new EditText(c);
-        final Runnable[] refresh = new Runnable[1];
-        refresh[0] = () -> {
-            int col = Color.HSVToColor(hsv);
-            after.setBackground(new ColorDrawable(col));
-            values[0].setText(String.valueOf(Math.round(hsv[0])) + "°");
-            values[1].setText(Math.round(hsv[1] * 100) + " %");
-            values[2].setText(Math.round(hsv[2] * 100) + " %");
-            String h = String.format("#%06X", col & 0xffffff);
-            if (!hex.hasFocus()) hex.setText(h);
-            double de = deltaE(original, col);
-            distance.setText(de < 2 ? "Identique à l’œil" : de < 6 ? "Très proche de l’original" : de < 14 ? "Proche de l’original" : "Différente de l’original");
-            square.invalidate();
-            hue.invalidate();
-        };
-        for (int k = 0; k < 3; k++) {
-            final int ch = k;
-            LinearLayout row = new LinearLayout(c);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            TextView name = new TextView(c);
-            name.setText(names[k]);
-            name.setTextColor(Theme.CREAM);
-            row.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-            TextView minus = Theme.button(c, "−", false), plus = Theme.button(c, "+", false);
-            values[k] = new TextView(c);
-            values[k].setTextColor(Theme.GOLD_LIGHT);
-            values[k].setGravity(Gravity.CENTER);
-            values[k].setMinWidth(Theme.dpi(c, 72));
-            minus.setOnClickListener(v -> { hsv[ch] = Math.max(0, hsv[ch] - steps[ch]); refresh[0].run(); });
-            plus.setOnClickListener(v -> { hsv[ch] = Math.min(max[ch], hsv[ch] + steps[ch]); refresh[0].run(); });
-            row.addView(minus);
-            row.addView(values[k]);
-            row.addView(plus);
-            row.setPadding(0, Theme.dpi(c, 4), 0, 0);
-            root.addView(row);
-        }
-        square.onChange = refresh[0];
-        hue.onChange = refresh[0];
-
-        LinearLayout hexRow = new LinearLayout(c);
-        hexRow.setGravity(Gravity.CENTER_VERTICAL);
-        TextView hexName = new TextView(c);
-        hexName.setText("Code couleur");
-        hexName.setTextColor(Theme.CREAM);
-        hexRow.addView(hexName, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        hex.setTextColor(Theme.GOLD_LIGHT);
-        hex.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
-        hex.setMinWidth(Theme.dpi(c, 130));
-        TextView applyHex = Theme.button(c, "OK", false);
-        applyHex.setOnClickListener(v -> {
-            try {
-                Color.colorToHSV(Color.parseColor(hex.getText().toString().trim()), hsv);
-                hex.clearFocus();
-                refresh[0].run();
-            } catch (IllegalArgumentException e) {
-                Toast.makeText(c, "Code invalide (exemple : #C5984F)", Toast.LENGTH_SHORT).show();
-            }
-        });
-        hexRow.addView(hex);
-        hexRow.addView(applyHex);
-        root.addView(hexRow);
+        final Editor editor = new Editor(c, false);
+        editor.set(number, original, current);
+        root.addView(editor.view);
 
         LinearLayout actions = new LinearLayout(c);
         actions.setGravity(Gravity.END);
         actions.setPadding(0, Theme.dpi(c, 14), 0, 0);
-        TextView reset = Theme.button(c, "Couleur d’origine", false);
-        reset.setOnClickListener(v -> { Color.colorToHSV(original, hsv); refresh[0].run(); });
         TextView cancel = Theme.button(c, "Annuler", false);
         cancel.setOnClickListener(v -> dialog.dismiss());
         TextView ok = Theme.button(c, "Valider", true);
-        ok.setOnClickListener(v -> { done.onColor(Color.HSVToColor(hsv)); dialog.dismiss(); });
-        actions.addView(reset);
-        actions.addView(space(c));
+        ok.setOnClickListener(v -> { done.onColor(editor.color()); dialog.dismiss(); });
         actions.addView(cancel);
         actions.addView(space(c));
         actions.addView(ok);
@@ -151,7 +196,6 @@ final class ColorPicker {
             w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             w.setLayout(Math.min(Theme.dpi(c, 520), c.getResources().getDisplayMetrics().widthPixels - Theme.dpi(c, 24)), ViewGroup.LayoutParams.WRAP_CONTENT);
         }
-        refresh[0].run();
         dialog.show();
     }
 
@@ -207,6 +251,8 @@ final class ColorPicker {
     private static final class SvSquare extends View {
         final float[] hsv;
         Runnable onChange;
+        boolean fine;
+        private float lastX, lastY;
         final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG), mark = new Paint(Paint.ANTI_ALIAS_FLAG);
 
         SvSquare(Context c, float[] hsv) {
@@ -235,8 +281,18 @@ final class ColorPicker {
         @Override
         public boolean onTouchEvent(MotionEvent e) {
             getParent().requestDisallowInterceptTouchEvent(true);
-            hsv[1] = Math.max(0, Math.min(1, e.getX() / getWidth()));
-            hsv[2] = Math.max(0, Math.min(1, 1 - e.getY() / getHeight()));
+            if (fine) {
+                // precise mode: the cursor moves 8 times slower than the finger or pen
+                if (e.getActionMasked() != MotionEvent.ACTION_DOWN) {
+                    hsv[1] = Math.max(0, Math.min(1, hsv[1] + (e.getX() - lastX) / getWidth() / 8f));
+                    hsv[2] = Math.max(0, Math.min(1, hsv[2] - (e.getY() - lastY) / getHeight() / 8f));
+                }
+                lastX = e.getX();
+                lastY = e.getY();
+            } else {
+                hsv[1] = Math.max(0, Math.min(1, e.getX() / getWidth()));
+                hsv[2] = Math.max(0, Math.min(1, 1 - e.getY() / getHeight()));
+            }
             if (onChange != null) onChange.run();
             return true;
         }
@@ -245,6 +301,8 @@ final class ColorPicker {
     private static final class HueStrip extends View {
         final float[] hsv;
         Runnable onChange;
+        boolean fine;
+        private float lastX;
         final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG), mark = new Paint(Paint.ANTI_ALIAS_FLAG);
 
         HueStrip(Context c, float[] hsv) {
@@ -268,7 +326,13 @@ final class ColorPicker {
         @Override
         public boolean onTouchEvent(MotionEvent e) {
             getParent().requestDisallowInterceptTouchEvent(true);
-            hsv[0] = Math.max(0, Math.min(359.9f, e.getX() / getWidth() * 360f));
+            if (fine) {
+                if (e.getActionMasked() != MotionEvent.ACTION_DOWN)
+                    hsv[0] = Math.max(0, Math.min(359.9f, hsv[0] + (e.getX() - lastX) / getWidth() * 45f));
+                lastX = e.getX();
+            } else {
+                hsv[0] = Math.max(0, Math.min(359.9f, e.getX() / getWidth() * 360f));
+            }
             if (onChange != null) onChange.run();
             return true;
         }

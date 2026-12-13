@@ -37,8 +37,10 @@ final class Theme {
     static GradientDrawable pill(Context c, boolean selected) {
         GradientDrawable g = new GradientDrawable();
         g.setCornerRadius(dp(c, 22));
-        g.setColor(selected ? GOLD : 0x332c1021);
-        g.setStroke(dpi(c, 1), selected ? GOLD_LIGHT : GOLD);
+        g.setOrientation(GradientDrawable.Orientation.TOP_BOTTOM);
+        // selected: polished gold leaf; otherwise: plum velvet with a gold edge
+        g.setColors(selected ? new int[]{0xfff8e3a8, GOLD, 0xffa97a3a} : new int[]{0xcc4a1d3a, 0xcc2c1021});
+        g.setStroke(dpi(c, 1), selected ? 0xfffff1c4 : GOLD);
         return g;
     }
 

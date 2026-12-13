@@ -27,7 +27,9 @@ final class Store {
         // progress, read from the small .json next to the paint file
         float progress;
         long updated;
-        int[] custom; // custom colours, or null when using the exact palette
+        int[] custom;      // own palette (being created or locked), or null before
+        boolean[] made;    // which numbers already have their own colour
+        boolean locked;    // palette finished: colouring can start
 
         /** Identifies the exact version of the drawing a saved progress belongs to. */
         String signature() {
@@ -90,9 +92,15 @@ final class Store {
             e.progress = (float) o.optDouble("progress", 0);
             e.updated = o.optLong("updated", 0);
             JSONArray custom = o.optJSONArray("palette");
+            JSONArray made = o.optJSONArray("made");
             if (custom != null && custom.length() == e.colors) {
                 e.custom = new int[custom.length()];
-                for (int i = 0; i < e.custom.length; i++) e.custom[i] = custom.getInt(i);
+                e.made = new boolean[custom.length()];
+                for (int i = 0; i < e.custom.length; i++) {
+                    e.custom[i] = custom.getInt(i);
+                    e.made[i] = made != null && i < made.length() && made.getBoolean(i);
+                }
+                e.locked = o.optBoolean("locked", false);
             }
         } catch (Exception ignored) {
         }
@@ -104,10 +112,13 @@ final class Store {
         o.put("updated", e.updated);
         o.put("signature", e.signature());
         if (e.custom != null) {
-            JSONArray a = new JSONArray();
+            JSONArray a = new JSONArray(), m = new JSONArray();
             for (int v : e.custom) a.put(v);
+            for (boolean v : e.made) m.put(v);
             o.put("palette", a);
+            o.put("made", m);
         }
+        o.put("locked", e.locked);
         writeAtomic(metaFile(c, e.id), o.toString().getBytes("UTF-8"));
     }
 

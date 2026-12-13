@@ -78,21 +78,21 @@ public final class MainActivity extends Activity {
         ImageView banner = new ImageView(this);
         banner.setAdjustViewBounds(true);
         banner.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        try (InputStream in = getAssets().open("royal-header.jpg")) {
+        try (InputStream in = getAssets().open("royal-header.png")) {
             banner.setImageBitmap(BitmapFactory.decodeStream(in));
         } catch (Exception ignored) {
         }
         int avail = getResources().getDisplayMetrics().widthPixels - 2 * side;
-        int bh = Math.min(Theme.dpi(this, 150), avail * 269 / 1024), bw = bh * 1024 / 269;
+        int bh = Math.min(Theme.dpi(this, 200), avail * 315 / 1024), bw = bh * 1024 / 315;
         banner.setScaleType(ImageView.ScaleType.FIT_XY);
         header.addView(banner, new FrameLayout.LayoutParams(bw, bh));
         View gear = new View(this); // the gear drawn in the banner opens the options
         gear.setContentDescription("Options et sauvegardes");
         gear.setOnClickListener(v -> options());
         gear.setBackground(getDrawable(android.R.drawable.list_selector_background));
-        FrameLayout.LayoutParams gp = new FrameLayout.LayoutParams(Math.max(Theme.dpi(this, 48), bw * 80 / 1024), Math.max(Theme.dpi(this, 48), bh * 80 / 269));
+        FrameLayout.LayoutParams gp = new FrameLayout.LayoutParams(Math.max(Theme.dpi(this, 48), bw * 80 / 1024), Math.max(Theme.dpi(this, 48), bh * 80 / 315));
         gp.leftMargin = bw * 12 / 1024;
-        gp.topMargin = bh * 4 / 269;
+        gp.topMargin = bh * 50 / 315;
         header.addView(gear, gp);
         LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(bw, bh);
         hp.gravity = Gravity.CENTER_HORIZONTAL;
@@ -129,6 +129,7 @@ public final class MainActivity extends Activity {
             tabs.addView(t, lp);
         }
         column.addView(tabs);
+        column.addView(Ornament.divider(this), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Theme.dpi(this, 22)));
 
         grid.setColumnWidth(Theme.dpi(this, 190));
         grid.setNumColumns(GridView.AUTO_FIT);
@@ -201,10 +202,17 @@ public final class MainActivity extends Activity {
             }
             c.restore();
             p.setStyle(Paint.Style.STROKE);
-            p.setStrokeWidth(d);
-            p.setColor(Theme.GOLD);
+            p.setStrokeWidth(1.6f * d);
+            p.setShader(Ornament.gold(0, 0, w, getHeight()));
             r.set(d, d, w - d, getHeight() - d);
             c.drawRoundRect(r, 14 * d, 14 * d, p);
+            p.setStrokeWidth(.7f * d);
+            p.setAlpha(140);
+            r.set(5 * d, 5 * d, w - 5 * d, imgH + 3 * d);
+            c.drawRoundRect(r, 11 * d, 11 * d, p);
+            p.setAlpha(255);
+            p.setShader(null);
+            if (entry.progress >= 0.999f && !entry.test) Ornament.crown(c, p, w / 2f, 18 * d, 30 * d);
             p.setStyle(Paint.Style.FILL);
             p.setTypeface(Theme.SERIF);
             p.setTextSize(15 * d);
@@ -293,7 +301,10 @@ public final class MainActivity extends Activity {
                     art = Art.read(in);
                 }
                 byte[] paint = Store.loadPaint(this, e.id, art.w * art.h, art.palette.length);
-                ui.post(() -> showPage(e, art, paint));
+                ui.post(() -> {
+                    if (e.test || e.locked) showPage(e, art, paint);
+                    else showPalette(e, art, paint);
+                });
             } catch (Throwable error) {
                 ui.post(() -> {
                     library();
@@ -303,10 +314,28 @@ public final class MainActivity extends Activity {
         });
     }
 
+    private void showPalette(Store.Entry e, Art art, byte[] paint) {
+        open = null;
+        PaletteMaker maker = new PaletteMaker(this, e, art.palette, new PaletteMaker.Callbacks() {
+            @Override public void back() { library(); }
+            @Override public void save() {
+                final Store.Entry entry = e;
+                io.execute(() -> {
+                    try {
+                        Store.writeMeta(MainActivity.this, entry);
+                    } catch (Exception ignored) {
+                    }
+                });
+            }
+            @Override public void locked() { showPage(e, art, paint); }
+        });
+        setContentView(maker.view);
+    }
+
     private void showPage(Store.Entry e, Art art, byte[] paint) {
         open = e;
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        int[] colors = e.custom != null ? e.custom : art.palette;
+        int[] colors = !e.test && e.locked && e.custom != null ? e.custom.clone() : art.palette;
         try {
             page = new ColoringView(this, art, paint, colors);
         } catch (OutOfMemoryError oom) {
@@ -316,12 +345,12 @@ public final class MainActivity extends Activity {
         }
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Theme.PLUM_DARK);
+        root.setBackground(new ImperialBackdrop(getResources().getDisplayMetrics().density));
 
         // --- top bar
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        top.setBackgroundColor(Theme.PLUM);
+        top.setBackground(new Ornament.Band(this, false));
         int p8 = Theme.dpi(this, 8);
         top.setPadding(p8, p8, p8, p8);
         TextView back = Theme.button(this, "‹ Bibliothèque", false);
@@ -352,15 +381,15 @@ public final class MainActivity extends Activity {
         // --- tools row
         HorizontalScrollView toolScroll = new HorizontalScrollView(this);
         toolScroll.setHorizontalScrollBarEnabled(false);
-        toolScroll.setBackgroundColor(0xff240c1c);
+        toolScroll.setBackground(new Ornament.Band(this, false));
         LinearLayout tools = new LinearLayout(this);
         tools.setGravity(Gravity.CENTER_VERTICAL);
         tools.setPadding(p8, Theme.dpi(this, 6), p8, Theme.dpi(this, 6));
         toolScroll.addView(tools);
         final List<TextView> toolButtons = new ArrayList<>();
-        String[] toolNames = {"Pinceau", "Remplir une case", "Gomme"};
-        ColoringView.Tool[] toolValues = {ColoringView.Tool.BRUSH, ColoringView.Tool.FILL, ColoringView.Tool.ERASER};
-        for (int k = 0; k < 3; k++) {
+        String[] toolNames = {"Pinceau", "Gomme"};
+        ColoringView.Tool[] toolValues = {ColoringView.Tool.BRUSH, ColoringView.Tool.ERASER};
+        for (int k = 0; k < 2; k++) {
             final ColoringView.Tool tool = toolValues[k];
             final TextView b = Theme.button(this, toolNames[k], k == 0);
             b.setOnClickListener(v -> {
@@ -401,6 +430,14 @@ public final class MainActivity extends Activity {
         });
         tools.addView(spot);
         tools.addView(gap());
+        final TextView contours = Theme.button(this, "Contours : s’effacent en coloriant", false);
+        contours.setOnClickListener(v -> {
+            page.setLinesAlways(!page.linesAlways);
+            contours.setText(page.linesAlways ? "Contours : toujours visibles" : "Contours : s’effacent en coloriant");
+            Theme.style(contours, page.linesAlways);
+        });
+        tools.addView(contours);
+        tools.addView(gap());
         TextView palette = Theme.button(this, "Ma couleur", false);
         palette.setOnClickListener(v -> editColor(page.selected));
         tools.addView(palette);
@@ -412,7 +449,7 @@ public final class MainActivity extends Activity {
         if (e.test) {
             testRow = new LinearLayout(this);
             testRow.setGravity(Gravity.CENTER);
-            testRow.setBackgroundColor(Theme.PLUM);
+            testRow.setBackground(new Ornament.Band(this, false));
             testRow.setPadding(p8, Theme.dpi(this, 4), p8, Theme.dpi(this, 6));
             TextView hint = new TextView(this);
             hint.setText("Coloriage test : vérifie la page vierge et le résultat final  ");
@@ -431,17 +468,15 @@ public final class MainActivity extends Activity {
             testRow.addView(auto);
             testRow.addView(gap());
             TextView restart = Theme.button(this, "Recommencer", false);
-            restart.setOnClickListener(v -> new AlertDialog.Builder(this)
-                    .setMessage("Effacer ce coloriage test et repartir de la page vierge ?")
-                    .setPositiveButton("Effacer", (d, w) -> {
+            restart.setOnClickListener(v -> Royal.dialog(this, "Recommencer le test ?",
+                    "Effacer ce coloriage test et repartir de la page vierge ?", "Annuler", null, "Effacer", () -> {
                         Store.reset(this, e.id);
                         e.progress = 0;
                         e.updated = 0;
                         page.release();
                         page = null;
                         openArt(e);
-                    })
-                    .setNegativeButton("Annuler", null).show());
+                    }));
             testRow.addView(restart);
         }
         root.addView(toolScroll);
@@ -450,7 +485,7 @@ public final class MainActivity extends Activity {
         root.addView(page, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
         bar = new PaletteBar(this, page.colors);
-        bar.setBackgroundColor(Theme.PLUM);
+        bar.setBackground(new Ornament.Band(this, true));
         bar.listener = new PaletteBar.Listener() {
             @Override public void onPick(int k) { page.select(k); refreshBar(); }
             @Override public void onEdit(int k) { page.select(k); refreshBar(); editColor(k); }
@@ -505,7 +540,11 @@ public final class MainActivity extends Activity {
             int[] c = page.colors.clone();
             c[k] = color;
             page.setColors(c);
-            open.custom = java.util.Arrays.equals(c, page.art.palette) ? null : c;
+            if (!open.test) {
+                open.custom = c.clone();
+                if (open.made == null) open.made = new boolean[c.length];
+                java.util.Arrays.fill(open.made, true);
+            }
             dirty = true;
             refreshBar();
             saveNow();
@@ -514,12 +553,8 @@ public final class MainActivity extends Activity {
 
     private void celebrate() {
         saveNow();
-        AlertDialog.Builder b = new AlertDialog.Builder(this)
-                .setTitle("Bravo !")
-                .setMessage("Le mystère est révélé. Veux-tu voir l’illustration originale ?")
-                .setPositiveButton("Voir l’original", (d, w) -> showOriginal())
-                .setNegativeButton("Plus tard", null);
-        b.show();
+        Royal.dialog(this, "Bravo !", "Le mystère est révélé. Veux-tu voir l’illustration originale ?",
+                "Plus tard", null, "Voir l’original", this::showOriginal);
     }
 
     private void showOriginal() {
@@ -530,7 +565,7 @@ public final class MainActivity extends Activity {
             img.setImageBitmap(b);
             img.setAdjustViewBounds(true);
             img.setBackgroundColor(Theme.PLUM_DARK);
-            new AlertDialog.Builder(this).setView(img).setPositiveButton("Fermer", null).show();
+            Royal.dialog(this, "L’illustration originale", null, null, null, "Fermer", null, img);
         } catch (Exception ignored) {
         }
     }
@@ -603,7 +638,7 @@ public final class MainActivity extends Activity {
 
     private void options() {
         String[] items = {"Exporter ma progression (fichier de sauvegarde)", "Importer une sauvegarde", "À propos"};
-        new AlertDialog.Builder(this).setTitle("Options").setItems(items, (d, which) -> {
+        Royal.menu(this, "Options", items, which -> {
             if (which == 0) {
                 Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
                 i.addCategory(Intent.CATEGORY_OPENABLE);
@@ -619,7 +654,7 @@ public final class MainActivity extends Activity {
                 message("Mystère Color 1.0", entries.size() + " coloriages inclus dans l’application, sans connexion. "
                         + "Ta progression est enregistrée automatiquement sur la tablette.");
             }
-        }).show();
+        });
     }
 
     @Override
@@ -656,22 +691,20 @@ public final class MainActivity extends Activity {
     private void reportPreviousCrash() {
         final File f = App.crashFile(this);
         if (!f.exists()) return;
-        new AlertDialog.Builder(this)
-                .setTitle("L’application s’était fermée")
-                .setMessage("Ta progression est enregistrée au fur et à mesure, elle est protégée.")
-                .setPositiveButton("OK", (d, w) -> f.delete())
-                .setNeutralButton("Voir le détail", (d, w) -> {
+        Royal.dialog(this, "L’application s’était fermée",
+                "Ta progression est enregistrée au fur et à mesure, elle est protégée.",
+                "Voir le détail", () -> {
                     try (InputStream in = new java.io.FileInputStream(f)) {
                         message("Détail technique", Store.readAll(in));
                     } catch (Exception ignored) {
                     }
                     f.delete();
-                }).show();
+                }, "D’accord", f::delete);
     }
 
     private void message(String title, String text) {
         if (isFinishing()) return;
-        new AlertDialog.Builder(this).setTitle(title).setMessage(text).setPositiveButton("OK", null).show();
+        Royal.dialog(this, title, text, null, null, "D’accord", null);
     }
 
     private void fatal(String text, Throwable e) {
