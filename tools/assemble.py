@@ -13,7 +13,7 @@ for d in sorted(p for p in out.iterdir() if (p / 'stats.json').exists()):
     dst.mkdir(parents=True)
     for f in ('art.bin', 'thumb.png', 'source.jpg'):
         shutil.copy(d / f, dst / f)
-    items.append({'id': st['id'], 'title': f"Coloriage mystère {d.name}", 'width': st['width'], 'height': st['height'],
+    items.append({'id': st['id'], 'title': f"Mystère n° {d.name}", 'width': st['width'], 'height': st['height'],
                   'colors': st['colors'], 'regions': st['regions']})
 t = next(i for i in items if i['id'] == f'art-{test}')
 items.insert(0, dict(t, id='test-avant-apres', dir=t['id'], title='Coloriage test', test=True))

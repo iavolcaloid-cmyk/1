@@ -27,7 +27,12 @@ final class Store {
         // progress, read from the small .json next to the paint file
         float progress;
         long updated;
-        int[] custom; // her own colours, or null when using the exact palette
+        int[] custom; // custom colours, or null when using the exact palette
+
+        /** Identifies the exact version of the drawing a saved progress belongs to. */
+        String signature() {
+            return dir + ":" + w + "x" + h + ":" + colors + ":" + regions;
+        }
     }
 
     static List<Entry> catalog(Context c) throws Exception {
@@ -77,6 +82,11 @@ final class Store {
         if (!f.exists()) return;
         try (InputStream in = new FileInputStream(f)) {
             JSONObject o = new JSONObject(readAll(in));
+            if (!e.signature().equals(o.optString("signature", ""))) {
+                // the drawing changed since this progress was saved: start it again cleanly
+                reset(c, e.id);
+                return;
+            }
             e.progress = (float) o.optDouble("progress", 0);
             e.updated = o.optLong("updated", 0);
             JSONArray custom = o.optJSONArray("palette");
@@ -92,6 +102,7 @@ final class Store {
         JSONObject o = new JSONObject();
         o.put("progress", e.progress);
         o.put("updated", e.updated);
+        o.put("signature", e.signature());
         if (e.custom != null) {
             JSONArray a = new JSONArray();
             for (int v : e.custom) a.put(v);
@@ -101,7 +112,7 @@ final class Store {
     }
 
     /** Returns null when the drawing was never started. Falls back to the backup copy. */
-    static byte[] loadPaint(Context c, String id, int size) {
+    static byte[] loadPaint(Context c, String id, int size, int maxColor) {
         File f = paintFile(c, id);
         for (File candidate : new File[]{f, new File(f.getPath() + ".bak")}) {
             if (!candidate.exists()) continue;
@@ -109,7 +120,10 @@ final class Store {
                 byte[] data = new byte[size];
                 int off = 0, n;
                 while (off < size && (n = in.read(data, off, size - off)) > 0) off += n;
-                if (off == size) return data;
+                if (off != size || in.read() != -1) continue;
+                boolean valid = true;
+                for (byte v : data) if ((v & 0xff) > maxColor) { valid = false; break; }
+                if (valid) return data;
             } catch (IOException ignored) {
             }
         }

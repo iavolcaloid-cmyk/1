@@ -11,7 +11,7 @@ import android.view.animation.LinearInterpolator;
 
 /**
  * The colouring page. Paint is stored as one palette number per pixel, so
- * progress is exact, her own colours can change at any time, and saving is a
+ * progress is exact, custom colours can change at any time, and saving is a
  * small compressed array instead of millions of stroke points.
  */
 final class ColoringView extends View {
@@ -27,7 +27,7 @@ final class ColoringView extends View {
 
     final Art art;
     final byte[] paint;               // 0 = blank, k = palette index k-1
-    int[] colors;                     // colours shown (exact or her own)
+    int[] colors;                     // colours shown (exact or custom)
     int selected = 0;
     Tool tool = Tool.BRUSH;
     Guard guard = Guard.NUMBER;

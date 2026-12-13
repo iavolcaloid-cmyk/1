@@ -7,6 +7,8 @@ import android.content.Intent;
 import android.graphics.*;
 import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
+import android.text.TextPaint;
+import android.text.TextUtils;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -206,10 +208,17 @@ public final class MainActivity extends Activity {
             p.setStyle(Paint.Style.FILL);
             p.setTypeface(Theme.SERIF);
             p.setTextSize(15 * d);
+            float pct = entry.progress;
+            String label = entry.test ? "Test" : pct >= 0.999f ? "Terminé" : Math.round(pct * 100) + " %";
+            TextPaint tp = new TextPaint(p);
+            tp.setTypeface(Theme.SANS);
+            tp.setTextSize(12 * d);
+            float labelW = tp.measureText(label);
             p.setColor(Theme.CREAM);
             p.setTextAlign(Paint.Align.LEFT);
-            c.drawText(entry.title, 12 * d, imgH + 24 * d, p);
-            float pct = entry.progress;
+            TextPaint titleP = new TextPaint(p);
+            CharSequence t = TextUtils.ellipsize(entry.title, titleP, w - 34 * d - labelW, TextUtils.TruncateAt.END);
+            c.drawText(t, 0, t.length(), 12 * d, imgH + 24 * d, p);
             float y = imgH + 38 * d;
             p.setColor(0x44f3dba0);
             c.drawRoundRect(12 * d, y, w - 12 * d, y + 5 * d, 3 * d, 3 * d, p);
@@ -219,7 +228,6 @@ public final class MainActivity extends Activity {
             p.setTypeface(Theme.SANS);
             p.setTextSize(12 * d);
             p.setColor(Theme.GOLD_LIGHT);
-            String label = entry.test ? "Test" : pct >= 0.999f ? "Terminé" : Math.round(pct * 100) + " %";
             c.drawText(label, w - 12 * d, imgH + 24 * d, p);
         }
     }
@@ -284,7 +292,7 @@ public final class MainActivity extends Activity {
                 try (InputStream in = getAssets().open("art/" + e.dir + "/art.bin")) {
                     art = Art.read(in);
                 }
-                byte[] paint = Store.loadPaint(this, e.id, art.w * art.h);
+                byte[] paint = Store.loadPaint(this, e.id, art.w * art.h, art.palette.length);
                 ui.post(() -> showPage(e, art, paint));
             } catch (Throwable error) {
                 ui.post(() -> {
@@ -549,7 +557,7 @@ public final class MainActivity extends Activity {
         });
     }
 
-    /** Library miniature: paper, her colours and faint lines (still a mystery while unfinished). */
+    /** Library miniature: paper, the colours used and faint lines (still a mystery while unfinished). */
     static Bitmap miniature(Art art, byte[] paint, int[] colors) {
         int tw = 360, th = Math.max(1, Math.round(art.h * 360f / art.w));
         int[] px = new int[tw * th];
