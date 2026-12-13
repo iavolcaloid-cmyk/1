@@ -78,6 +78,7 @@ final class ColoringView extends View {
         super(c);
         this.art = art;
         this.colors = colors.clone();
+        buildShades();
         density = getResources().getDisplayMetrics().density;
         paint = savedPaint != null ? savedPaint : new byte[art.w * art.h];
         regionCorrect = new int[art.regions + 1];
@@ -133,9 +134,65 @@ final class ColoringView extends View {
         return by * bucketCols + bx;
     }
 
+    // ------------------------------------------------------------ pencil look
+
+    private static final int GRAIN_SIZE = 256, LEVELS = 16;
+    /** Paper grain left by a coloured pencil: 0 = full colour, LEVELS-1 = most paper showing. */
+    private static final byte[] GRAIN = makeGrain();
+    /** shades[colour * LEVELS + level]: the colour softened by the paper grain. */
+    private int[] shades;
+
+    private static byte[] makeGrain() {
+        int n = GRAIN_SIZE;
+        float[] g = new float[n * n];
+        java.util.Random rnd = new java.util.Random(7);
+        // short diagonal strokes, like the lead of a pencil passing over the paper
+        for (int k = 0; k < 5200; k++) {
+            float x = rnd.nextFloat() * n, y = rnd.nextFloat() * n;
+            double ang = Math.toRadians(58 + rnd.nextGaussian() * 7);
+            float dx = (float) Math.cos(ang), dy = (float) Math.sin(ang);
+            int len = 5 + rnd.nextInt(16);
+            float v = 0.10f + rnd.nextFloat() * 0.22f;
+            for (int t = 0; t < len; t++) {
+                int xi = Math.floorMod((int) (x + dx * t), n), yi = Math.floorMod((int) (y + dy * t), n);
+                float fade = 1f - Math.abs(t - len / 2f) / (len / 2f + 1);
+                g[yi * n + xi] += v * fade;
+            }
+        }
+        byte[] out = new byte[n * n];
+        for (int i = 0; i < out.length; i++) {
+            float v = g[i] * 0.75f + rnd.nextFloat() * 0.06f;
+            int level = Math.min(LEVELS - 1, (int) (v / 0.42f * (LEVELS - 1)));
+            out[i] = (byte) level;
+        }
+        return out;
+    }
+
+    private void buildShades() {
+        shades = new int[colors.length * LEVELS];
+        int pr = Color.red(Theme.PAPER), pg = Color.green(Theme.PAPER), pb = Color.blue(Theme.PAPER);
+        for (int c = 0; c < colors.length; c++) {
+            int r = Color.red(colors[c]), g = Color.green(colors[c]), b = Color.blue(colors[c]);
+            for (int l = 0; l < LEVELS; l++) {
+                float t = 0.42f * l / (LEVELS - 1);
+                shades[c * LEVELS + l] = Color.rgb(
+                        Math.round(r + (pr - r) * t), Math.round(g + (pg - g) * t), Math.round(b + (pb - b) * t));
+            }
+        }
+    }
+
     private int paintPixel(int i) {
         int v = paint[i];
-        return v == 0 ? 0 : colors[v - 1];
+        if (v == 0) return 0;
+        int w = art.w, x = i % w, y = i / w;
+        int c = shades[(v - 1) * LEVELS + GRAIN[((y & (GRAIN_SIZE - 1)) << 8) | (x & (GRAIN_SIZE - 1))]];
+        // soft, slightly see-through edge where the stroke stops, as with a pencil
+        int empty = 0;
+        if (x > 0 && paint[i - 1] == 0) empty++;
+        if (x < w - 1 && paint[i + 1] == 0) empty++;
+        if (y > 0 && paint[i - w] == 0) empty++;
+        if (y < art.h - 1 && paint[i + w] == 0) empty++;
+        return empty == 0 ? c : (c & 0x00ffffff) | ((255 - 48 * empty) << 24);
     }
 
     private boolean isDone(int r) {
@@ -270,7 +327,7 @@ final class ColoringView extends View {
             ly0 = Math.min(ly0, dy0 - 1);
             lx1 = Math.max(lx1, dx1 + 1);
             ly1 = Math.max(ly1, dy1 + 1);
-            paintTiles.refresh(this::paintPixel, dx0, dy0, dx1 + 1, dy1 + 1);
+            paintTiles.refresh(this::paintPixel, dx0 - 1, dy0 - 1, dx1 + 2, dy1 + 2);
             if (hiliteTiles != null) hiliteTiles.refresh(this::hilitePixel, dx0, dy0, dx1 + 1, dy1 + 1);
             dx0 = dy0 = Integer.MAX_VALUE;
             dx1 = dy1 = -1;
@@ -296,6 +353,7 @@ final class ColoringView extends View {
 
     void setColors(int[] c) {
         colors = c.clone();
+        buildShades();
         paintTiles.refreshAll(this::paintPixel);
         invalidate();
     }
@@ -417,7 +475,8 @@ final class ColoringView extends View {
         c.drawRect(-2 * px, -2 * px, art.w + 2 * px, art.h + 2 * px, framePaint);
         framePaint.setShader(null);
         c.drawRect(0, 0, art.w, art.h, paperPaint);
-        boolean smooth = scale < 2.5f;
+        // always smoothed: no hard squares when zooming in
+        boolean smooth = true;
         tilePaint.setFilterBitmap(smooth);
         if (showResult && resultTiles != null) {
             resultTiles.draw(c, tilePaint, visible);

@@ -27,8 +27,11 @@ final class Tiles {
         rows = (h + SIZE - 1) / SIZE;
         tiles = new Bitmap[cols * rows];
         for (int ty = 0; ty < rows; ty++)
-            for (int tx = 0; tx < cols; tx++)
-                tiles[ty * cols + tx] = Bitmap.createBitmap(Math.min(SIZE, w - tx * SIZE), Math.min(SIZE, h - ty * SIZE), config);
+            for (int tx = 0; tx < cols; tx++) {
+                Bitmap b = Bitmap.createBitmap(Math.min(SIZE, w - tx * SIZE), Math.min(SIZE, h - ty * SIZE), config);
+                b.setHasMipMap(true); // clean, even look when the page is shown small
+                tiles[ty * cols + tx] = b;
+            }
     }
 
     /** Recomputes pixels in [x0,x1)×[y0,y1) from the source. */
