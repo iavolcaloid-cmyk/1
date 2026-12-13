@@ -623,7 +623,16 @@ final class ColoringView extends View {
             hiVisible.set(visible.left * F, visible.top * F, visible.right * F, visible.bottom * F);
             paintTiles.draw(c, tilePaint, hiVisible);
             c.restore();
-            if (hiliteTiles != null) hiliteTiles.draw(c, hilitePaint, visible);
+            if (hiliteTiles != null) {
+                // only around what is on screen, and never more than a quarter of the page,
+                // so the shapes of the drawing are not given away
+                float cx = (visible.left + visible.right) / 2, cy = (visible.top + visible.bottom) / 2;
+                float hw = Math.min(visible.width(), art.w * 0.5f) / 2, hh = Math.min(visible.height(), art.h * 0.5f) / 2;
+                c.save();
+                c.clipRect(cx - hw, cy - hh, cx + hw, cy + hh);
+                hiliteTiles.draw(c, hilitePaint, visible);
+                c.restore();
+            }
             linePaint.setFilterBitmap(smooth);
             linePaint.setAlpha(scale < 0.5f ? 150 : 255);
             lineTiles.draw(c, linePaint, visible);
