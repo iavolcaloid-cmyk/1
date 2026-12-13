@@ -40,6 +40,9 @@ public final class MainActivity extends Activity {
     private PaletteBar bar;
     private TextView progressText;
     private TextView compareBtn;
+    private Film openFilm;
+    private long timeBase;
+    private int strokeBase;
     private boolean dirty;
     private final Runnable autosave = this::saveNow;
     /** Rebuilds the screen on display when the tablet is turned. */
@@ -138,7 +141,21 @@ public final class MainActivity extends Activity {
             lp.leftMargin = lp.rightMargin = Theme.dpi(this, 6);
             tabs.addView(t, lp);
         }
-        column.addView(tabs);
+        View tabGap = new View(this);
+        tabs.addView(tabGap, new LinearLayout.LayoutParams(Theme.dpi(this, 22), 1));
+        TextView gallery = Theme.button(this, "✦ Galerie des trésors", false);
+        gallery.setOnClickListener(v -> showGallery());
+        tabs.addView(gallery);
+        View tabGap2 = new View(this);
+        tabs.addView(tabGap2, new LinearLayout.LayoutParams(Theme.dpi(this, 12), 1));
+        TextView stats = Theme.button(this, "Statistiques", false);
+        stats.setOnClickListener(v -> showStats());
+        tabs.addView(stats);
+        HorizontalScrollView tabScroll = new HorizontalScrollView(this);
+        tabScroll.setHorizontalScrollBarEnabled(false);
+        tabScroll.setFillViewport(true);
+        tabScroll.addView(tabs, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL));
+        column.addView(tabScroll);
         column.addView(Ornament.divider(this), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Theme.dpi(this, 22)));
 
         grid.setColumnWidth(Theme.dpi(this, 190));
@@ -312,7 +329,14 @@ public final class MainActivity extends Activity {
                     art = Art.read(in);
                 }
                 byte[] paint = Store.loadPaint(this, e.id, art.w * art.h, art.palette.length);
+                Film loaded = e.test ? null : Store.loadFilm(this, e.id, art.w * art.h);
+                if (!e.test && loaded == null) {
+                    loaded = new Film();
+                    if (paint != null) for (byte v : paint) if (v != 0) { loaded.baseline = paint.clone(); break; }
+                }
+                final Film film = loaded;
                 ui.post(() -> {
+                    openFilm = film;
                     if (e.test || e.locked) showPage(e, art, paint);
                     else showPalette(e, art, paint);
                 });
@@ -358,6 +382,9 @@ public final class MainActivity extends Activity {
             message("Mémoire insuffisante", "Ferme les autres applications puis réessaie. Ta progression n’a pas été touchée.");
             return;
         }
+        page.film = openFilm;
+        timeBase = e.timeMs;
+        strokeBase = e.strokes;
         // last settings used (brush size, tool, outlines)
         page.brushDp = Math.max(0.5f, Math.min(120f, prefs.getFloat("taille", page.brushDp)));
         if (prefs.getBoolean("gomme", false)) page.tool = ColoringView.Tool.ERASER;
@@ -514,6 +541,16 @@ public final class MainActivity extends Activity {
         TextView fitBtn = Theme.button(this, "Page entière", false);
         fitBtn.setOnClickListener(v -> page.fit());
         tools.addView(fitBtn);
+        tools.addView(gap());
+        if (page.film != null) {
+            TextView filmBtn = Theme.button(this, "Film", false);
+            filmBtn.setOnClickListener(v -> showFilm());
+            tools.addView(filmBtn);
+            tools.addView(gap());
+        }
+        TextView shareBtn = Theme.button(this, "Partager", false);
+        shareBtn.setOnClickListener(v -> shareMenu());
+        tools.addView(shareBtn);
         LinearLayout testRow = null;
         if (e.test) {
             testRow = new LinearLayout(this);
@@ -595,6 +632,17 @@ public final class MainActivity extends Activity {
 
     private void showProgress(float f) {
         if (progressText != null) progressText.setText(String.format(java.util.Locale.FRANCE, "%.1f %%", Math.min(100f, f * 100)));
+        // a quarter, half, three quarters: a short royal celebration, once per drawing
+        if (open != null && !open.test && f < 0.999f) {
+            int step = Math.min(3, (int) (f * 4));
+            String key = "palier-" + open.id;
+            int reached = prefs().getInt(key, -1);
+            if (reached < 0) prefs().edit().putInt(key, step).apply(); // first look: no fanfare
+            else if (step > reached) {
+                prefs().edit().putInt(key, step).apply();
+                Milestone.show(this, step);
+            }
+        }
     }
 
     private View gap() {
@@ -629,10 +677,14 @@ public final class MainActivity extends Activity {
     }
 
     private void celebrate() {
+        if (open != null && open.finished == 0 && !open.test) open.finished = System.currentTimeMillis();
+        dirty = true;
         saveNow();
         if (compareBtn != null) compareBtn.setVisibility(View.VISIBLE);
-        Royal.dialog(this, "Bravo !", "Le mystère est révélé. Compare ton coloriage avec l’illustration originale.",
-                "Plus tard", null, "Comparer", this::showCompare);
+        boolean hasFilm = page != null && page.film != null && !page.film.isEmpty();
+        Royal.dialog(this, "Bravo !", "Le mystère est révélé ! Compare ton coloriage avec l’illustration originale"
+                        + (hasFilm ? ", ou regarde le film de ton coloriage." : "."),
+                hasFilm ? "Voir le film" : "Plus tard", hasFilm ? this::showFilm : null, "Comparer", this::showCompare);
     }
 
     /** Side by side (or one above the other on a portrait tablet): my colouring and the original. */
@@ -656,7 +708,7 @@ public final class MainActivity extends Activity {
         if (original != null) both.addView(comparePane("L’original", original, imgH), new LinearLayout.LayoutParams(
                 portrait ? ViewGroup.LayoutParams.MATCH_PARENT : 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         both.setPadding(0, 0, 0, Theme.dpi(this, 14));
-        Royal.dialog(this, "Avant / Après", null, null, null, "Fermer", null, both);
+        Royal.dialog(this, "Avant / Après", statsLine(open), null, null, "Fermer", null, both);
     }
 
     private View comparePane(String label, Bitmap b, int imgH) {
@@ -681,6 +733,362 @@ public final class MainActivity extends Activity {
         return col;
     }
 
+    // =================================================================== film
+
+    private void showFilm() {
+        if (page == null || page.film == null || page.film.isEmpty()) {
+            message("Pas encore de film", "Le film se crée pendant que tu colories : chaque trait est enregistré, puis rejoué en accéléré.");
+            return;
+        }
+        final Film film = page.film.snapshot();
+        final int[] colors = page.colors.clone();
+        final Art art = page.art;
+        final float sc = Math.min(1f, 1100f / Math.max(art.w, art.h));
+        final Bitmap frame;
+        try {
+            frame = film.start(art.w, art.h, colors, Theme.PAPER, sc);
+        } catch (OutOfMemoryError oom) {
+            message("Mémoire insuffisante", "Ferme les autres applications puis réessaie.");
+            return;
+        }
+        final Bitmap base = frame.copy(Bitmap.Config.ARGB_8888, false);
+        final Canvas canvas = new Canvas(frame);
+        final Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final ImageView img = new ImageView(this);
+        img.setImageBitmap(frame);
+        img.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        final int total = film.strokes();
+        final android.animation.ValueAnimator anim = android.animation.ValueAnimator.ofInt(0, total);
+        anim.setDuration(Math.max(6000, Math.min(25000, total * 30L)));
+        anim.setInterpolator(new android.view.animation.LinearInterpolator());
+        final int[] drawn = {0};
+        anim.addUpdateListener(a -> {
+            int upto = (int) a.getAnimatedValue();
+            if (upto > drawn[0]) {
+                film.draw(canvas, pen, colors, Theme.PAPER, sc, drawn[0], upto);
+                drawn[0] = upto;
+                img.invalidate();
+            }
+        });
+        LinearLayout box = new LinearLayout(this);
+        box.setTag("wide");
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        int imgH = (int) (Math.min(dm.widthPixels, dm.heightPixels) * 0.62f);
+        box.addView(img, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, imgH));
+        TextView again = Theme.button(this, "↺ Rejouer", false);
+        again.setOnClickListener(v -> {
+            anim.cancel();
+            canvas.drawBitmap(base, 0, 0, null);
+            drawn[0] = 0;
+            img.invalidate();
+            anim.start();
+        });
+        LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ap.topMargin = Theme.dpi(this, 10);
+        ap.bottomMargin = Theme.dpi(this, 14);
+        box.addView(again, ap);
+        android.app.Dialog d = Royal.dialog(this, "Le film de ton coloriage", statsLine(open), null, null, "Fermer", null, box);
+        d.setOnDismissListener(x -> anim.cancel());
+        anim.start();
+    }
+
+    // =================================================================== export / share
+
+    private void shareMenu() {
+        if (page == null || open == null) return;
+        String[] items = {"Enregistrer mon coloriage dans la galerie photo", "Partager mon coloriage", "Partager l’avant / après"};
+        Royal.menu(this, "Partager", items, which -> exportImage(which == 2, which != 0));
+    }
+
+    private void exportImage(boolean beforeAfter, boolean share) {
+        if (android.os.Build.VERSION.SDK_INT < 29) {
+            message("Indisponible", "L’enregistrement d’images demande Android 10 ou plus récent.");
+            return;
+        }
+        final Bitmap mine = page.snapshot(2048);
+        final Store.Entry e = open;
+        Toast.makeText(this, "Préparation de l’image…", Toast.LENGTH_SHORT).show();
+        io.execute(() -> {
+            try {
+                Bitmap original = null;
+                if (beforeAfter) {
+                    try (InputStream in = getAssets().open("art/" + e.dir + "/source.jpg")) {
+                        original = BitmapFactory.decodeStream(in);
+                    }
+                }
+                Bitmap out = framed(mine, original, e.title);
+                Uri uri = saveToGallery(out, "Mystere-Color-" + e.id + (beforeAfter ? "-avant-apres-" : "-") + System.currentTimeMillis());
+                ui.post(() -> {
+                    if (share) {
+                        Intent send = new Intent(Intent.ACTION_SEND);
+                        send.setType("image/png");
+                        send.putExtra(Intent.EXTRA_STREAM, uri);
+                        send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        startActivity(Intent.createChooser(send, "Partager mon coloriage"));
+                    } else {
+                        message("Enregistré", "Ton coloriage est dans la galerie photo, dossier « Mystère Color ».");
+                    }
+                });
+            } catch (Throwable failure) {
+                ui.post(() -> message("Impossible d’enregistrer l’image", String.valueOf(failure.getMessage())));
+            }
+        });
+    }
+
+    /** The colouring (and the original, if given) in a plum and gold mount with its title. */
+    private Bitmap framed(Bitmap mine, Bitmap original, String title) {
+        int side = 1400;
+        int pad = 70, gap = 50, caption = 150, label = original != null ? 70 : 0;
+        int n = original != null ? 2 : 1;
+        float r = (float) mine.getHeight() / mine.getWidth();
+        int ih = Math.round(side * r);
+        int w = pad * 2 + side * n + gap * (n - 1), h = pad * 2 + label + ih + caption;
+        Bitmap out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(out);
+        c.drawColor(Theme.PLUM_DARK);
+        Paint gold = new Paint(Paint.ANTI_ALIAS_FLAG);
+        gold.setStyle(Paint.Style.STROKE);
+        gold.setShader(Ornament.gold(0, 0, w, h));
+        gold.setStrokeWidth(14);
+        c.drawRect(22, 22, w - 22, h - 22, gold);
+        gold.setStrokeWidth(3);
+        c.drawRect(40, 40, w - 40, h - 40, gold);
+        Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
+        text.setTypeface(Theme.SERIF_BOLD);
+        text.setColor(Theme.GOLD_LIGHT);
+        text.setTextAlign(Paint.Align.CENTER);
+        Bitmap[] imgs = original != null ? new Bitmap[]{mine, original} : new Bitmap[]{mine};
+        String[] labels = {"Mon coloriage", "L’original"};
+        Paint smooth = new Paint(Paint.FILTER_BITMAP_FLAG);
+        for (int k = 0; k < n; k++) {
+            float x = pad + k * (side + gap);
+            if (label > 0) {
+                text.setTextSize(44);
+                c.drawText(labels[k], x + side / 2f, pad + 48, text);
+            }
+            RectF dst = new RectF(x, pad + label, x + side, pad + label + ih);
+            c.drawBitmap(imgs[k], null, dst, smooth);
+            gold.setStrokeWidth(5);
+            c.drawRect(dst.left - 6, dst.top - 6, dst.right + 6, dst.bottom + 6, gold);
+        }
+        text.setTextSize(64);
+        c.drawText(title, w / 2f, h - pad - caption / 2f + 10, text);
+        text.setTypeface(Theme.SERIF);
+        text.setTextSize(36);
+        text.setColor(Theme.CREAM);
+        c.drawText("Mystère Color", w / 2f, h - pad - 12, text);
+        return out;
+    }
+
+    private Uri saveToGallery(Bitmap b, String name) throws Exception {
+        android.content.ContentValues v = new android.content.ContentValues();
+        v.put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, name + ".png");
+        v.put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png");
+        v.put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, android.os.Environment.DIRECTORY_PICTURES + "/Mystère Color");
+        v.put(android.provider.MediaStore.Images.Media.IS_PENDING, 1);
+        android.content.ContentResolver cr = getContentResolver();
+        Uri uri = cr.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v);
+        if (uri == null) throw new java.io.IOException("la galerie a refusé l’image");
+        try (OutputStream out = cr.openOutputStream(uri)) {
+            if (out == null || !b.compress(Bitmap.CompressFormat.PNG, 100, out)) throw new java.io.IOException("écriture impossible");
+        }
+        v.clear();
+        v.put(android.provider.MediaStore.Images.Media.IS_PENDING, 0);
+        cr.update(uri, v, null, null);
+        return uri;
+    }
+
+    // =================================================================== statistics
+
+    private static String duration(long ms) {
+        long min = ms / 60000;
+        if (min < 1) return ms > 0 ? "moins d’une minute" : "0 min";
+        long h = min / 60, m = min % 60;
+        return h == 0 ? m + " min" : h + " h " + (m < 10 ? "0" : "") + m;
+    }
+
+    private static String date(long t) {
+        return new java.text.SimpleDateFormat("d MMMM yyyy", java.util.Locale.FRANCE).format(new java.util.Date(t));
+    }
+
+    private long timeOf(Store.Entry e) {
+        return e == open && page != null ? timeBase + page.activeMs : e.timeMs;
+    }
+
+    private int strokesOf(Store.Entry e) {
+        return e == open && page != null ? strokeBase + page.strokeCount : e.strokes;
+    }
+
+    private String statsLine(Store.Entry e) {
+        if (e == null || e.test) return null;
+        long t = timeOf(e);
+        int n = strokesOf(e);
+        if (t == 0 && n == 0) return null;
+        return "Temps passé : " + duration(t) + "  ·  " + n + " traits";
+    }
+
+    private void showStats() {
+        int started = 0, done = 0, strokes = 0;
+        long time = 0;
+        Store.Entry longest = null, last = null;
+        List<Store.Entry> list = new ArrayList<>();
+        for (Store.Entry e : entries) {
+            if (e.test) continue;
+            boolean begun = e.progress > 0 || e.started > 0;
+            if (!begun) continue;
+            started++;
+            list.add(e);
+            if (e.progress >= 0.999f) {
+                done++;
+                if (last == null || e.finished > last.finished) last = e;
+            }
+            time += timeOf(e);
+            strokes += strokesOf(e);
+            if (longest == null || timeOf(e) > timeOf(longest)) longest = e;
+        }
+        int total = 0;
+        for (Store.Entry e : entries) if (!e.test) total++;
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        addStat(box, "Coloriages commencés", started + " / " + total);
+        addStat(box, "Coloriages terminés", String.valueOf(done));
+        addStat(box, "Temps passé à colorier", duration(time));
+        addStat(box, "Traits de stylet", String.format(java.util.Locale.FRANCE, "%,d", strokes));
+        if (longest != null && timeOf(longest) > 0) addStat(box, "Le plus long", longest.title + " (" + duration(timeOf(longest)) + ")");
+        if (last != null && last.finished > 0) addStat(box, "Dernier terminé", last.title + ", le " + date(last.finished));
+        if (!list.isEmpty()) {
+            box.addView(Ornament.divider(this), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Theme.dpi(this, 24)));
+            java.util.Collections.sort(list, (a, b) -> Long.compare(b.updated, a.updated));
+            for (Store.Entry e : list)
+                addStat(box, e.title, Math.round(e.progress * 100) + " %  ·  " + duration(timeOf(e)));
+        }
+        box.setPadding(0, 0, 0, Theme.dpi(this, 12));
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(box);
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        scroll.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (dm.heightPixels * 0.55f)));
+        Royal.dialog(this, "Mes statistiques", "Le temps compte à partir de cette version.", null, null, "Fermer", null, scroll);
+    }
+
+    private void addStat(LinearLayout box, String name, String value) {
+        LinearLayout row = new LinearLayout(this);
+        row.setPadding(0, Theme.dpi(this, 5), 0, Theme.dpi(this, 5));
+        TextView a = new TextView(this);
+        a.setText(name);
+        a.setTextColor(Theme.CREAM);
+        a.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        row.addView(a, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        TextView b = new TextView(this);
+        b.setText(value);
+        b.setTextColor(Theme.GOLD_LIGHT);
+        b.setTypeface(Theme.SERIF);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        b.setGravity(Gravity.END);
+        row.addView(b);
+        box.addView(row);
+    }
+
+    // =================================================================== gallery of treasures
+
+    private void showGallery() {
+        open = null;
+        relayout = this::showGallery;
+        FrameLayout root = new FrameLayout(this);
+        root.setBackground(new ImperialBackdrop(getResources().getDisplayMetrics().density));
+        LinearLayout column = new LinearLayout(this);
+        column.setOrientation(LinearLayout.VERTICAL);
+        int side = Theme.dpi(this, 56);
+        column.setPadding(side, Theme.dpi(this, 18), side, 0);
+        root.addView(column);
+
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        TextView back = Theme.button(this, "‹ Bibliothèque", false);
+        back.setOnClickListener(v -> library());
+        top.addView(back);
+        TextView title = new TextView(this);
+        title.setText("Galerie des trésors");
+        title.setTypeface(Theme.SERIF_BOLD);
+        title.setTextColor(Theme.GOLD_LIGHT);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 28);
+        title.setGravity(Gravity.CENTER);
+        top.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        View balance = new View(this);
+        top.addView(balance, new LinearLayout.LayoutParams(Theme.dpi(this, 150), 1));
+        column.addView(top);
+        column.addView(Ornament.divider(this), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Theme.dpi(this, 26)));
+
+        final List<Store.Entry> done = new ArrayList<>();
+        for (Store.Entry e : entries) if (!e.test && e.progress >= 0.999f) done.add(e);
+        java.util.Collections.sort(done, (a, b) -> Long.compare(Math.max(b.finished, b.updated), Math.max(a.finished, a.updated)));
+        if (done.isEmpty()) {
+            TextView empty = new TextView(this);
+            empty.setText("Ta galerie est encore vide.\nChaque coloriage terminé viendra s’y exposer dans son cadre doré.");
+            empty.setTextColor(Theme.CREAM);
+            empty.setTypeface(Theme.SERIF);
+            empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+            empty.setGravity(Gravity.CENTER);
+            empty.setLineSpacing(0, 1.3f);
+            column.addView(empty, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+            setContentView(root);
+            return;
+        }
+        GridView grid = new GridView(this);
+        grid.setColumnWidth(Theme.dpi(this, 300));
+        grid.setNumColumns(GridView.AUTO_FIT);
+        grid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
+        grid.setHorizontalSpacing(Theme.dpi(this, 26));
+        grid.setVerticalSpacing(Theme.dpi(this, 26));
+        grid.setPadding(0, Theme.dpi(this, 6), 0, Theme.dpi(this, 40));
+        grid.setClipToPadding(false);
+        grid.setSelector(new ColorDrawable(Color.TRANSPARENT));
+        grid.setAdapter(new BaseAdapter() {
+            @Override public int getCount() { return done.size(); }
+            @Override public Object getItem(int i) { return done.get(i); }
+            @Override public long getItemId(int i) { return i; }
+            @Override public View getView(int i, View v, ViewGroup parent) {
+                Store.Entry e = done.get(i);
+                LinearLayout frame = new LinearLayout(MainActivity.this);
+                frame.setOrientation(LinearLayout.VERTICAL);
+                frame.setGravity(Gravity.CENTER_HORIZONTAL);
+                frame.setBackground(new Ornament.Frame(MainActivity.this, Theme.PLUM_LIGHT, 10));
+                int p = Theme.dpi(MainActivity.this, 22);
+                frame.setPadding(p, p, p, Theme.dpi(MainActivity.this, 16));
+                ImageView img = new ImageView(MainActivity.this);
+                img.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                Bitmap thumb = thumbs.get(e.id);
+                if (thumb == null) {
+                    File f = Store.thumbFile(MainActivity.this, e.id);
+                    if (f.exists()) thumb = BitmapFactory.decodeFile(f.getPath());
+                    if (thumb != null) thumbs.put(e.id, thumb);
+                }
+                if (thumb != null) img.setImageBitmap(thumb);
+                frame.addView(img, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Theme.dpi(MainActivity.this, 260)));
+                TextView t = new TextView(MainActivity.this);
+                t.setText(e.title);
+                t.setTypeface(Theme.SERIF_BOLD);
+                t.setTextColor(Theme.GOLD_LIGHT);
+                t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+                t.setGravity(Gravity.CENTER);
+                t.setPadding(0, Theme.dpi(MainActivity.this, 10), 0, 0);
+                frame.addView(t);
+                TextView sub = new TextView(MainActivity.this);
+                String when = e.finished > 0 ? "Révélé le " + date(e.finished) : "Révélé";
+                sub.setText(e.timeMs > 0 ? when + "  ·  " + duration(e.timeMs) : when);
+                sub.setTextColor(Theme.CREAM);
+                sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                sub.setGravity(Gravity.CENTER);
+                frame.addView(sub);
+                return frame;
+            }
+        });
+        grid.setOnItemClickListener((pa, v, i, id) -> openArt(done.get(i)));
+        column.addView(grid, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        setContentView(root);
+    }
+
     private void saveNow() {
         ui.removeCallbacks(autosave);
         if (page == null || open == null || !dirty) return;
@@ -691,9 +1099,14 @@ public final class MainActivity extends Activity {
         final int[] colors = page.colors.clone();
         e.progress = page.progress();
         e.updated = System.currentTimeMillis();
+        e.timeMs = timeBase + page.activeMs;
+        e.strokes = strokeBase + page.strokeCount;
+        if (e.started == 0 && e.strokes > 0) e.started = e.updated;
+        final Film film = page.film != null ? page.film.snapshot() : null;
         io.execute(() -> {
             try {
                 Store.savePaint(this, e.id, snapshot);
+                if (film != null) Store.saveFilm(this, e.id, film);
                 Store.writeMeta(this, e);
                 Store.saveThumb(this, e.id, miniature(art, snapshot, colors));
             } catch (Throwable failure) {

@@ -44,6 +44,12 @@ final class ColoringView extends View {
     private boolean completedNotified;
 
     private final Tiles paintTiles, lineTiles;
+    /** Stroke recording for the replay film (null on the test page). */
+    Film film;
+    /** Time actually spent colouring, and strokes made, since the page opened. */
+    long activeMs;
+    int strokeCount;
+    private long lastStrokeEnd;
     private final RectF hiVisible = new RectF();
     private Tiles hiliteTiles, resultTiles;
     private final byte[] lines;       // line opacity per pixel
@@ -536,6 +542,7 @@ final class ColoringView extends View {
     boolean undo() {
         History.Step s = history.undo();
         if (s == null) return false;
+        if (film != null) film.undo();
         for (int k = s.count - 1; k >= 0; k--) apply(s.index[k], s.before[k]);
         flush();
         return true;
@@ -544,6 +551,7 @@ final class ColoringView extends View {
     boolean redo() {
         History.Step s = history.redo();
         if (s == null) return false;
+        if (film != null) film.redo();
         for (int k = 0; k < s.count; k++) apply(s.index[k], s.after[k]);
         flush();
         return true;
@@ -809,6 +817,9 @@ final class ColoringView extends View {
         int ix = (int) pt[0], iy = (int) pt[1];
         strokeRegion = ix >= 0 && iy >= 0 && ix < art.w && iy < art.h ? art.region(iy * art.w + ix) : 0;
         history.begin();
+        if (film != null) film.begin(tool == Tool.ERASER ? 0 : selected + 1);
+        long now = SystemClock.uptimeMillis();
+        if (lastStrokeEnd > 0 && now - lastStrokeEnd < 90_000) activeMs += now - lastStrokeEnd; // short pauses count
         lastX = pt[0];
         lastY = pt[1];
         stampAt(lastX, lastY, e.getPressure(), e.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS);
@@ -840,7 +851,9 @@ final class ColoringView extends View {
 
     private void stampAt(float x, float y, float pressure, boolean stylus) {
         int value = tool == Tool.ERASER ? 0 : selected + 1;
-        stamp(x, y, radius(pressure, stylus), value, strokeRegion);
+        float r = radius(pressure, stylus);
+        if (film != null) film.point(x, y, r);
+        stamp(x, y, r, value, strokeRegion);
     }
 
     /** A short tap on a cell of another number tells which number it carries. */
@@ -853,11 +866,18 @@ final class ColoringView extends View {
     }
 
     private void endStroke() {
+        boolean changed = history.currentSize() > 0;
+        if (film != null) film.end(changed);
+        long now = SystemClock.uptimeMillis();
+        activeMs += now - downTime;
+        lastStrokeEnd = now;
+        if (changed) strokeCount++;
         history.end();
         flush();
     }
 
     private void cancelStroke() {
+        if (film != null) film.abort();
         History.Step s = history.abort();
         if (s != null) for (int k = s.count - 1; k >= 0; k--) apply(s.index[k], s.before[k]);
         flush();

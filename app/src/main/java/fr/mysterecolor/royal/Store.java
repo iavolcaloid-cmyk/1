@@ -30,6 +30,10 @@ final class Store {
         int[] custom;      // own palette (being created or locked), or null before
         boolean[] made;    // which numbers already have their own colour
         boolean locked;    // palette finished: colouring can start
+        // statistics
+        long timeMs;       // time spent colouring
+        int strokes;       // strokes made
+        long started, finished; // dates (0 = not yet)
 
         /** Identifies the exact version of the drawing a saved progress belongs to. */
         String signature() {
@@ -91,6 +95,10 @@ final class Store {
             }
             e.progress = (float) o.optDouble("progress", 0);
             e.updated = o.optLong("updated", 0);
+            e.timeMs = o.optLong("temps", 0);
+            e.strokes = o.optInt("traits", 0);
+            e.started = o.optLong("debut", 0);
+            e.finished = o.optLong("fin", 0);
             JSONArray custom = o.optJSONArray("palette");
             JSONArray made = o.optJSONArray("made");
             if (custom != null && custom.length() == e.colors) {
@@ -111,6 +119,10 @@ final class Store {
         o.put("progress", e.progress);
         o.put("updated", e.updated);
         o.put("signature", e.signature());
+        o.put("temps", e.timeMs);
+        o.put("traits", e.strokes);
+        o.put("debut", e.started);
+        o.put("fin", e.finished);
         if (e.custom != null) {
             JSONArray a = new JSONArray(), m = new JSONArray();
             for (int v : e.custom) a.put(v);
@@ -164,7 +176,31 @@ final class Store {
         }
     }
 
+    static File filmFile(Context c, String id) {
+        return new File(dir(c), id + ".film");
+    }
+
+    /** The recorded strokes of a drawing, or null if there are none (or the file is damaged). */
+    static Film loadFilm(Context c, String id, int size) {
+        File f = filmFile(c, id);
+        if (!f.exists()) return null;
+        try (java.io.DataInputStream in = new java.io.DataInputStream(new InflaterInputStream(new BufferedInputStream(new FileInputStream(f))))) {
+            return Film.read(in, size);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    static void saveFilm(Context c, String id, Film film) throws IOException {
+        java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+        try (java.io.DataOutputStream out = new java.io.DataOutputStream(new java.util.zip.DeflaterOutputStream(bytes))) {
+            film.write(out);
+        }
+        writeAtomic(filmFile(c, id), bytes.toByteArray());
+    }
+
     static void reset(Context c, String id) {
+        filmFile(c, id).delete();
         paintFile(c, id).delete();
         new File(paintFile(c, id).getPath() + ".bak").delete();
         metaFile(c, id).delete();
