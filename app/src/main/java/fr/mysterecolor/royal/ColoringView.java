@@ -521,8 +521,15 @@ final class ColoringView extends View {
 
     private int hilitePixel(int i) {
         int r = art.region(i);
-        // only blank parts are lit, so a colour that slightly overlaps is not tinted
-        return paint[i] == 0 && art.colorOf(r) == selected ? 0x6e000000 : 0;
+        if (art.colorOf(r) != selected) return 0;
+        // the outline of each cell of this number, clearly drawn (coloured or not)
+        int x = i % art.w, y = i / art.w;
+        boolean border = x == 0 || y == 0 || x == art.w - 1 || y == art.h - 1
+                || art.region(i - 1) != r || art.region(i + 1) != r
+                || art.region(i - art.w) != r || art.region(i + art.w) != r;
+        if (border) return 0xf0000000;
+        // inside: only blank parts are lit, so a colour that slightly overlaps is not tinted
+        return paint[i] == 0 ? 0x6e000000 : 0;
     }
 
     private void rebuildHilite() {
@@ -642,7 +649,7 @@ final class ColoringView extends View {
             linePaint.setAlpha(scale < 0.5f ? 150 : 255);
             lineTiles.draw(c, linePaint, visible);
             if (hoverRegion > 0) {
-                hoverPaint.setColor(0xffd4a03c); // only the cell under the pen (or touched)
+                hoverPaint.setColor(0xffd4a03c);
                 c.drawPath(hoverPath, hoverPaint);
             }
         }
@@ -811,11 +818,8 @@ final class ColoringView extends View {
                 && SystemClock.uptimeMillis() - tapTime < 300) {
             toImage(e.getX(), e.getY());
             int ix = (int) pt[0], iy = (int) pt[1];
-            if (ix >= 0 && iy >= 0 && ix < art.w && iy < art.h) {
-                int r = art.region(iy * art.w + ix);
-                setHoverRegion(r); // the touched cell gets its gold outline
-                if (listener != null) listener.onNumberTapped(art.colorOf(r));
-            }
+            if (ix >= 0 && iy >= 0 && ix < art.w && iy < art.h && listener != null)
+                listener.onNumberTapped(art.colorOf(art.region(iy * art.w + ix)));
         }
         if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN || action == MotionEvent.ACTION_POINTER_UP) {
             startPan(e);
