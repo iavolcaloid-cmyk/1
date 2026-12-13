@@ -137,6 +137,18 @@ final class PaletteMaker {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Theme.dpi(a, 52));
         lp.topMargin = Theme.dpi(a, 12);
         side.addView(lock, lp);
+        TextView takeOne = Theme.button(a, "Reprendre la couleur proposée", false);
+        takeOne.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        takeOne.setOnClickListener(v -> editor.set(current, proposed[current], proposed[current]));
+        LinearLayout.LayoutParams op = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Theme.dpi(a, 46));
+        op.topMargin = Theme.dpi(a, 18);
+        side.addView(takeOne, op);
+        TextView takeAll = Theme.button(a, "Prendre toute la palette proposée", false);
+        takeAll.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        takeAll.setOnClickListener(v -> askTakeAll());
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Theme.dpi(a, 46));
+        tp.topMargin = Theme.dpi(a, 10);
+        side.addView(takeAll, tp);
         if (narrow) {
             // portrait: editor on top, actions below, all in one vertical scroll
             LinearLayout stack = new LinearLayout(a);
@@ -215,6 +227,36 @@ final class PaletteMaker {
         Theme.style(lock, all);
         lock.setAlpha(all ? 1f : 0.45f);
         tiles.invalidate();
+    }
+
+    /** Uses the original colours for every number (those already made stay as they are, if wanted). */
+    private void askTakeAll() {
+        int mine = made();
+        Runnable all = () -> {
+            for (int k = 0; k < proposed.length; k++) {
+                e.custom[k] = proposed[k];
+                e.made[k] = true;
+            }
+            cb.save();
+            select(current);
+            askLock();
+        };
+        if (mine == 0) {
+            all.run();
+            return;
+        }
+        Royal.dialog(a, "Prendre la palette proposée ?",
+                "Tu as déjà créé " + mine + " couleur" + (mine > 1 ? "s" : "") + ". Les garder et compléter le reste avec les couleurs proposées, ou tout remplacer ?",
+                "Compléter seulement", () -> {
+                    for (int k = 0; k < proposed.length; k++)
+                        if (!e.made[k]) {
+                            e.custom[k] = proposed[k];
+                            e.made[k] = true;
+                        }
+                    cb.save();
+                    select(current);
+                    askLock();
+                }, "Tout remplacer", all);
     }
 
     private void askLock() {
