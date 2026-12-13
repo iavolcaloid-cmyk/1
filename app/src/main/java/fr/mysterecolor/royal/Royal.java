@@ -78,7 +78,8 @@ final class Royal {
         Window w = dialog.getWindow();
         if (w != null) {
             w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            w.setLayout(Math.min(Theme.dpi(a, 560), a.getResources().getDisplayMetrics().widthPixels - Theme.dpi(a, 32)),
+            int maxDp = extra != null && "wide".equals(extra.getTag()) ? 1100 : 560;
+            w.setLayout(Math.min(Theme.dpi(a, maxDp), a.getResources().getDisplayMetrics().widthPixels - Theme.dpi(a, 32)),
                     ViewGroup.LayoutParams.WRAP_CONTENT);
         }
         if (!a.isFinishing()) dialog.show();

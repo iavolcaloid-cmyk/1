@@ -39,6 +39,7 @@ public final class MainActivity extends Activity {
     private ColoringView page;
     private PaletteBar bar;
     private TextView progressText;
+    private TextView compareBtn;
     private boolean dirty;
     private final Runnable autosave = this::saveNow;
     /** Rebuilds the screen on display when the tablet is turned. */
@@ -385,6 +386,11 @@ public final class MainActivity extends Activity {
         undo.setOnClickListener(v -> page.undo());
         TextView redo = Theme.button(this, "↷", false);
         redo.setOnClickListener(v -> page.redo());
+        compareBtn = Theme.button(this, "Avant / Après", false);
+        compareBtn.setOnClickListener(v -> showCompare());
+        compareBtn.setVisibility(page.progress() >= 0.999f ? View.VISIBLE : View.GONE);
+        top.addView(compareBtn);
+        top.addView(gap());
         top.addView(undo);
         top.addView(gap());
         top.addView(redo);
@@ -565,21 +571,55 @@ public final class MainActivity extends Activity {
 
     private void celebrate() {
         saveNow();
-        Royal.dialog(this, "Bravo !", "Le mystère est révélé. Veux-tu voir l’illustration originale ?",
-                "Plus tard", null, "Voir l’original", this::showOriginal);
+        if (compareBtn != null) compareBtn.setVisibility(View.VISIBLE);
+        Royal.dialog(this, "Bravo !", "Le mystère est révélé. Compare ton coloriage avec l’illustration originale.",
+                "Plus tard", null, "Comparer", this::showCompare);
     }
 
-    private void showOriginal() {
-        if (open == null) return;
+    /** Side by side (or one above the other on a portrait tablet): my colouring and the original. */
+    private void showCompare() {
+        if (open == null || page == null) return;
+        Bitmap original;
         try (InputStream in = getAssets().open("art/" + open.dir + "/source.jpg")) {
-            Bitmap b = BitmapFactory.decodeStream(in);
-            ImageView img = new ImageView(this);
-            img.setImageBitmap(b);
-            img.setAdjustViewBounds(true);
-            img.setBackgroundColor(Theme.PLUM_DARK);
-            Royal.dialog(this, "L’illustration originale", null, null, null, "Fermer", null, img);
-        } catch (Exception ignored) {
+            original = BitmapFactory.decodeStream(in);
+        } catch (Exception e) {
+            original = null;
         }
+        Bitmap mine = page.snapshot(1200);
+        boolean portrait = getResources().getConfiguration().screenWidthDp < getResources().getConfiguration().screenHeightDp;
+        LinearLayout both = new LinearLayout(this);
+        both.setTag("wide");
+        both.setOrientation(portrait ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        int dm = Math.min(getResources().getDisplayMetrics().widthPixels, getResources().getDisplayMetrics().heightPixels);
+        int imgH = portrait ? (int) (getResources().getDisplayMetrics().heightPixels * 0.30f) : (int) (dm * 0.62f);
+        both.addView(comparePane("Mon coloriage", mine, imgH), new LinearLayout.LayoutParams(
+                portrait ? ViewGroup.LayoutParams.MATCH_PARENT : 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        if (original != null) both.addView(comparePane("L’original", original, imgH), new LinearLayout.LayoutParams(
+                portrait ? ViewGroup.LayoutParams.MATCH_PARENT : 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        both.setPadding(0, 0, 0, Theme.dpi(this, 14));
+        Royal.dialog(this, "Avant / Après", null, null, null, "Fermer", null, both);
+    }
+
+    private View comparePane(String label, Bitmap b, int imgH) {
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(Gravity.CENTER_HORIZONTAL);
+        col.setPadding(Theme.dpi(this, 6), Theme.dpi(this, 4), Theme.dpi(this, 6), Theme.dpi(this, 4));
+        TextView t = new TextView(this);
+        t.setText(label);
+        t.setTypeface(Theme.SERIF);
+        t.setTextColor(Theme.GOLD_LIGHT);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        t.setGravity(Gravity.CENTER);
+        col.addView(t);
+        ImageView img = new ImageView(this);
+        img.setImageBitmap(b);
+        img.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        img.setBackground(Theme.card(this, 0x00000000));
+        int p = Theme.dpi(this, 5);
+        img.setPadding(p, p, p, p);
+        col.addView(img, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, imgH));
+        return col;
     }
 
     private void saveNow() {

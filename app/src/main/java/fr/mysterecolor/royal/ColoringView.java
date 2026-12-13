@@ -137,7 +137,7 @@ final class ColoringView extends View {
     // ------------------------------------------------------------ pencil look
 
     private static final int GRAIN_SIZE = 256, LEVELS = 16;
-    /** Paper grain left by a coloured pencil: 0 = full colour, LEVELS-1 = most paper showing. */
+    /** Faint streaks of a felt-tip pen: 0 = full ink, LEVELS-1 = a little lighter. */
     private static final byte[] GRAIN = makeGrain();
     /** shades[colour * LEVELS + level]: the colour softened by the paper grain. */
     private int[] shades;
@@ -146,12 +146,12 @@ final class ColoringView extends View {
         int n = GRAIN_SIZE;
         float[] g = new float[n * n];
         java.util.Random rnd = new java.util.Random(7);
-        // short diagonal strokes, like the lead of a pencil passing over the paper
-        for (int k = 0; k < 5200; k++) {
+        // long, soft streaks, like a felt-tip pen passing over the paper
+        for (int k = 0; k < 2600; k++) {
             float x = rnd.nextFloat() * n, y = rnd.nextFloat() * n;
-            double ang = Math.toRadians(58 + rnd.nextGaussian() * 7);
+            double ang = Math.toRadians(35 + rnd.nextGaussian() * 5);
             float dx = (float) Math.cos(ang), dy = (float) Math.sin(ang);
-            int len = 5 + rnd.nextInt(16);
+            int len = 14 + rnd.nextInt(30);
             float v = 0.10f + rnd.nextFloat() * 0.22f;
             for (int t = 0; t < len; t++) {
                 int xi = Math.floorMod((int) (x + dx * t), n), yi = Math.floorMod((int) (y + dy * t), n);
@@ -161,7 +161,7 @@ final class ColoringView extends View {
         }
         byte[] out = new byte[n * n];
         for (int i = 0; i < out.length; i++) {
-            float v = g[i] * 0.75f + rnd.nextFloat() * 0.06f;
+            float v = g[i] * 0.75f + rnd.nextFloat() * 0.03f;
             int level = Math.min(LEVELS - 1, (int) (v / 0.42f * (LEVELS - 1)));
             out[i] = (byte) level;
         }
@@ -174,7 +174,7 @@ final class ColoringView extends View {
         for (int c = 0; c < colors.length; c++) {
             int r = Color.red(colors[c]), g = Color.green(colors[c]), b = Color.blue(colors[c]);
             for (int l = 0; l < LEVELS; l++) {
-                float t = 0.42f * l / (LEVELS - 1);
+                float t = 0.13f * l / (LEVELS - 1);
                 shades[c * LEVELS + l] = Color.rgb(
                         Math.round(r + (pr - r) * t), Math.round(g + (pg - g) * t), Math.round(b + (pb - b) * t));
             }
@@ -186,13 +186,31 @@ final class ColoringView extends View {
         if (v == 0) return 0;
         int w = art.w, x = i % w, y = i / w;
         int c = shades[(v - 1) * LEVELS + GRAIN[((y & (GRAIN_SIZE - 1)) << 8) | (x & (GRAIN_SIZE - 1))]];
-        // soft, slightly see-through edge where the stroke stops, as with a pencil
+        // felt-tip ink gathers a little where the stroke stops: a slightly deeper, soft rim
         int empty = 0;
         if (x > 0 && paint[i - 1] == 0) empty++;
         if (x < w - 1 && paint[i + 1] == 0) empty++;
         if (y > 0 && paint[i - w] == 0) empty++;
         if (y < art.h - 1 && paint[i + w] == 0) empty++;
-        return empty == 0 ? c : (c & 0x00ffffff) | ((255 - 48 * empty) << 24);
+        if (empty == 0) return c;
+        float k = 0.90f;
+        return Color.argb(255 - 30 * empty, (int) (Color.red(c) * k), (int) (Color.green(c) * k), (int) (Color.blue(c) * k));
+    }
+
+    /** The colouring as an image, for the comparison with the original. */
+    Bitmap snapshot(int maxSide) {
+        float f = Math.min(1f, (float) maxSide / Math.max(art.w, art.h));
+        int w = Math.max(1, Math.round(art.w * f)), h = Math.max(1, Math.round(art.h * f));
+        int[] px = new int[w * h];
+        for (int y = 0; y < h; y++) {
+            int sy = Math.min(art.h - 1, (int) (y / f));
+            for (int x = 0; x < w; x++) {
+                int sx = Math.min(art.w - 1, (int) (x / f));
+                int v = paint[sy * art.w + sx];
+                px[y * w + x] = v == 0 ? Theme.PAPER : colors[v - 1];
+            }
+        }
+        return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888);
     }
 
     private boolean isDone(int r) {
