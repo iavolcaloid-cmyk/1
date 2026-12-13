@@ -57,7 +57,7 @@ final class PaletteMaker {
         LinearLayout root = new LinearLayout(a);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackground(new ImperialBackdrop(d));
-        root.setPadding(Theme.dpi(a, 26), Theme.dpi(a, 18), Theme.dpi(a, 26), Theme.dpi(a, 18));
+        root.setPadding(Theme.dpi(a, 96), Theme.dpi(a, 18), Theme.dpi(a, 96), Theme.dpi(a, 18));
 
         // --- heading
         LinearLayout top = new LinearLayout(a);
