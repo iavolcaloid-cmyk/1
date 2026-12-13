@@ -519,7 +519,8 @@ final class ColoringView extends View {
 
     private int hilitePixel(int i) {
         int r = art.region(i);
-        return art.colorOf(r) == selected && paint[i] - 1 != selected ? 0xff000000 : 0;
+        // only blank parts: a colour that slightly overlaps a cell is not tinted
+        return paint[i] == 0 && art.colorOf(r) == selected ? 0xff000000 : 0;
     }
 
     private void rebuildHilite() {
