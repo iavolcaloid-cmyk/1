@@ -235,7 +235,7 @@ def snapped_mosaic(lab_map, cell, fine):
     return colour, regions
 
 
-def pure_mosaic(lab_map, max_tiles, min_tile):
+def pure_mosaic(lab_map, max_tiles, min_tile, centers=None, raw=None):
     """Disney-style mystery page: the WHOLE page is an even mosaic of small facets,
     every facet has exactly one colour and every facet border is drawn. No contour
     of the drawing exists on the blank page; the picture only appears with colour.
@@ -258,8 +258,17 @@ def pure_mosaic(lab_map, max_tiles, min_tile):
     yy, xx = np.mgrid[0:h, 0:w]
     _, tile = cKDTree(seeds).query(np.stack([yy.ravel(), xx.ravel()], 1), workers=-1)
     tile = tile.reshape(h, w)
-    k = int(lab_map.max()) + 1
-    votes = np.bincount((tile * k + lab_map).ravel(), minlength=n * k).reshape(n, k)
+    src = lab_map if raw is None else raw
+    k = max(int(lab_map.max()), int(src.max())) + 1
+    weight = None
+    if centers is not None:
+        # thin contrasting strokes (eye lines, mouths, outlines) are a minority in their
+        # facet: give them more weight so they survive the vote instead of vanishing
+        L = centers[src, 0].astype(np.float32)
+        local = cv2.blur(L, (17, 17))
+        sal = np.clip((np.abs(L - local) - 8.0) / 18.0, 0, 1)
+        weight = (1.0 + 3.0 * sal).ravel()
+    votes = np.bincount((tile * k + src).ravel(), weights=weight, minlength=n * k).reshape(n, k)
     tile_color = votes.argmax(1)
     regions = cc_label(np.unique(tile, return_inverse=True)[1].reshape(h, w) + 1, connectivity=1, background=0)
     return tile_color[tile], regions, size
@@ -328,6 +337,7 @@ def convert(src, out, art_id, max_side=2048, min_area=40, k_min=16, k_max=40, ta
     centers = centers[order_palette(centers)]
     h, w = lab.shape[:2]
     labels = nearest(lab.reshape(-1, 3), centers).reshape(h, w)
+    labels_raw = majority_smooth(labels, len(centers), 0.8, 1) if tiles > 0 else None
     labels = majority_smooth(labels, len(centers), 1.6, 2)
     labels = absorb_faint(labels, centers, faint_area, 13.0)
     area = min_area
@@ -338,7 +348,7 @@ def convert(src, out, art_id, max_side=2048, min_area=40, k_min=16, k_max=40, ta
             break
         area = int(area * 1.35)
     if tiles > 0:
-        lab_map, comp, tile_size = pure_mosaic(lab_map, tiles, 8)
+        lab_map, comp, tile_size = pure_mosaic(lab_map, tiles, 8, centers, labels_raw)
     elif fine > 0:
         lab_map, comp = snapped_mosaic(lab_map, cell, fine)
     elif cell > 0:
