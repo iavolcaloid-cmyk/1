@@ -524,9 +524,12 @@ final class ColoringView extends View {
         if (art.colorOf(r) != selected) return 0;
         // the outline of each cell of this number, clearly drawn (coloured or not)
         int x = i % art.w, y = i / art.w;
-        boolean border = x == 0 || y == 0 || x == art.w - 1 || y == art.h - 1
-                || art.region(i - 1) != r || art.region(i + 1) != r
-                || art.region(i - art.w) != r || art.region(i + art.w) != r;
+        // gold line only where this number meets a cell of ANOTHER number (not between two
+        // cells of the same number), so the whole zone to colour is outlined, without a grid
+        boolean border = (x > 0 && art.colorOf(art.region(i - 1)) != selected)
+                || (x < art.w - 1 && art.colorOf(art.region(i + 1)) != selected)
+                || (y > 0 && art.colorOf(art.region(i - art.w)) != selected)
+                || (y < art.h - 1 && art.colorOf(art.region(i + art.w)) != selected);
         if (border) return 0xf0000000;
         // inside: only blank parts are lit, so a colour that slightly overlaps is not tinted
         return paint[i] == 0 ? 0x6e000000 : 0;
