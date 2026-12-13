@@ -30,7 +30,7 @@ final class ColoringView extends View {
     int[] colors;                     // colours shown (exact or custom)
     int selected = 0;
     Tool tool = Tool.BRUSH;
-    Guard guard = Guard.NUMBER;
+    Guard guard = Guard.FREE; // no protection: the colour goes wherever the pen goes
     float brushDp = 14;
     boolean highlight = false;
     boolean showResult = false;       // "Après" preview

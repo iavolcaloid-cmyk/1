@@ -432,14 +432,6 @@ public final class MainActivity extends Activity {
             @Override public void onStopTrackingTouch(SeekBar s) {}
         });
         tools.addView(size, new LinearLayout.LayoutParams(Theme.dpi(this, 170), ViewGroup.LayoutParams.WRAP_CONTENT));
-        final String[] guardNames = {"Protection : seulement le n° choisi", "Protection : case par case", "Sans protection"};
-        final TextView guard = Theme.button(this, guardNames[0], false);
-        guard.setOnClickListener(v -> {
-            int next = (page.guard.ordinal() + 1) % 3;
-            page.guard = ColoringView.Guard.values()[next];
-            guard.setText(guardNames[next]);
-        });
-        tools.addView(guard);
         tools.addView(gap());
         final TextView spot = Theme.button(this, "Repérer les cases", false);
         spot.setOnClickListener(v -> {
