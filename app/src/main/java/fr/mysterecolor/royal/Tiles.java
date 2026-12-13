@@ -17,6 +17,8 @@ final class Tiles {
     static final int SIZE = 256;
     final int w, h, cols, rows;
     final Bitmap[] tiles;
+    /** Set when a tile's pixels change; cleared by whoever caches the tile on the GPU. */
+    final boolean[] changed;
     private final int[] buffer = new int[SIZE * SIZE];
     private final RectF dst = new RectF();
 
@@ -26,6 +28,7 @@ final class Tiles {
         cols = (w + SIZE - 1) / SIZE;
         rows = (h + SIZE - 1) / SIZE;
         tiles = new Bitmap[cols * rows];
+        changed = new boolean[cols * rows];
         for (int ty = 0; ty < rows; ty++)
             for (int tx = 0; tx < cols; tx++) {
                 Bitmap b = Bitmap.createBitmap(Math.min(SIZE, w - tx * SIZE), Math.min(SIZE, h - ty * SIZE), config);
@@ -54,6 +57,7 @@ final class Tiles {
                     for (int x = 0; x < rw; x++) buffer[k++] = src.pixel(i++);
                 }
                 b.setPixels(buffer, 0, rw, ax - ox, ay - oy, rw, rh);
+                changed[ty * cols + tx] = true;
             }
         }
     }

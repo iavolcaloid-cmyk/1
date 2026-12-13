@@ -78,7 +78,6 @@ final class ColoringView extends View {
         super(c);
         this.art = art;
         this.colors = colors.clone();
-        buildShades();
         density = getResources().getDisplayMetrics().density;
         paint = savedPaint != null ? savedPaint : new byte[art.w * art.h];
         regionCorrect = new int[art.regions + 1];
@@ -99,6 +98,13 @@ final class ColoringView extends View {
         computeLines(0, 0, art.w, art.h);
         paintTiles = new Tiles(art.w, art.h, Bitmap.Config.ARGB_8888);
         paintTiles.refreshAll(this::paintPixel);
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            try {
+                smoothPaint = new SmoothPaint(paintTiles, Theme.PAPER);
+            } catch (Throwable t) {
+                smoothPaint = null; // falls back to the plain, smoothed bitmap
+            }
+        }
         lineTiles = new Tiles(art.w, art.h, Bitmap.Config.ALPHA_8);
         lineTiles.refreshAll(i -> (lines[i] & 0xff) << 24);
 
@@ -134,67 +140,24 @@ final class ColoringView extends View {
         return by * bucketCols + bx;
     }
 
-    // ------------------------------------------------------------ pencil look
+    // ------------------------------------------------------------ rendering
 
-    private static final int GRAIN_SIZE = 256, LEVELS = 16;
-    /** Faint streaks of a felt-tip pen: 0 = full ink, LEVELS-1 = a little lighter. */
-    private static final byte[] GRAIN = makeGrain();
-    /** shades[colour * LEVELS + level]: the colour softened by the paper grain. */
-    private int[] shades;
+    /** Smooth edges and a felt / pencil / paint look, drawn by the graphics chip (Android 13+). */
+    private SmoothPaint smoothPaint;
 
-    private static byte[] makeGrain() {
-        int n = GRAIN_SIZE;
-        float[] g = new float[n * n];
-        java.util.Random rnd = new java.util.Random(7);
-        // long, soft streaks, like a felt-tip pen passing over the paper
-        for (int k = 0; k < 2600; k++) {
-            float x = rnd.nextFloat() * n, y = rnd.nextFloat() * n;
-            double ang = Math.toRadians(35 + rnd.nextGaussian() * 5);
-            float dx = (float) Math.cos(ang), dy = (float) Math.sin(ang);
-            int len = 14 + rnd.nextInt(30);
-            float v = 0.10f + rnd.nextFloat() * 0.22f;
-            for (int t = 0; t < len; t++) {
-                int xi = Math.floorMod((int) (x + dx * t), n), yi = Math.floorMod((int) (y + dy * t), n);
-                float fade = 1f - Math.abs(t - len / 2f) / (len / 2f + 1);
-                g[yi * n + xi] += v * fade;
-            }
-        }
-        byte[] out = new byte[n * n];
-        for (int i = 0; i < out.length; i++) {
-            float v = g[i] * 0.75f + rnd.nextFloat() * 0.03f;
-            int level = Math.min(LEVELS - 1, (int) (v / 0.42f * (LEVELS - 1)));
-            out[i] = (byte) level;
-        }
-        return out;
+    /** 0 = peinture, 1 = feutre, 2 = crayon. */
+    void setRenderMode(int mode) {
+        if (smoothPaint != null) smoothPaint.mode = mode;
+        invalidate();
     }
 
-    private void buildShades() {
-        shades = new int[colors.length * LEVELS];
-        int pr = Color.red(Theme.PAPER), pg = Color.green(Theme.PAPER), pb = Color.blue(Theme.PAPER);
-        for (int c = 0; c < colors.length; c++) {
-            int r = Color.red(colors[c]), g = Color.green(colors[c]), b = Color.blue(colors[c]);
-            for (int l = 0; l < LEVELS; l++) {
-                float t = 0.13f * l / (LEVELS - 1);
-                shades[c * LEVELS + l] = Color.rgb(
-                        Math.round(r + (pr - r) * t), Math.round(g + (pg - g) * t), Math.round(b + (pb - b) * t));
-            }
-        }
+    boolean hasRenderModes() {
+        return smoothPaint != null;
     }
 
     private int paintPixel(int i) {
         int v = paint[i];
-        if (v == 0) return 0;
-        int w = art.w, x = i % w, y = i / w;
-        int c = shades[(v - 1) * LEVELS + GRAIN[((y & (GRAIN_SIZE - 1)) << 8) | (x & (GRAIN_SIZE - 1))]];
-        // felt-tip ink gathers a little where the stroke stops: a slightly deeper, soft rim
-        int empty = 0;
-        if (x > 0 && paint[i - 1] == 0) empty++;
-        if (x < w - 1 && paint[i + 1] == 0) empty++;
-        if (y > 0 && paint[i - w] == 0) empty++;
-        if (y < art.h - 1 && paint[i + w] == 0) empty++;
-        if (empty == 0) return c;
-        float k = 0.90f;
-        return Color.argb(255 - 30 * empty, (int) (Color.red(c) * k), (int) (Color.green(c) * k), (int) (Color.blue(c) * k));
+        return v == 0 ? 0 : colors[v - 1];
     }
 
     /** The colouring as an image, for the comparison with the original. */
@@ -345,7 +308,7 @@ final class ColoringView extends View {
             ly0 = Math.min(ly0, dy0 - 1);
             lx1 = Math.max(lx1, dx1 + 1);
             ly1 = Math.max(ly1, dy1 + 1);
-            paintTiles.refresh(this::paintPixel, dx0 - 1, dy0 - 1, dx1 + 2, dy1 + 2);
+            paintTiles.refresh(this::paintPixel, dx0, dy0, dx1 + 1, dy1 + 1);
             if (hiliteTiles != null) hiliteTiles.refresh(this::hilitePixel, dx0, dy0, dx1 + 1, dy1 + 1);
             dx0 = dy0 = Integer.MAX_VALUE;
             dx1 = dy1 = -1;
@@ -371,7 +334,6 @@ final class ColoringView extends View {
 
     void setColors(int[] c) {
         colors = c.clone();
-        buildShades();
         paintTiles.refreshAll(this::paintPixel);
         invalidate();
     }
@@ -499,7 +461,8 @@ final class ColoringView extends View {
         if (showResult && resultTiles != null) {
             resultTiles.draw(c, tilePaint, visible);
         } else {
-            paintTiles.draw(c, tilePaint, visible);
+            if (smoothPaint != null) smoothPaint.draw(c, paintTiles, visible, 1f / scale);
+            else paintTiles.draw(c, tilePaint, visible);
             if (hiliteTiles != null) hiliteTiles.draw(c, hilitePaint, visible);
             linePaint.setFilterBitmap(smooth);
             linePaint.setAlpha(scale < 0.5f ? 150 : 255);

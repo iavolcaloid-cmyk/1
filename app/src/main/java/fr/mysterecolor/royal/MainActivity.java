@@ -423,15 +423,51 @@ public final class MainActivity extends Activity {
         sizeLabel.setTextColor(Theme.CREAM);
         sizeLabel.setPadding(Theme.dpi(this, 10), 0, Theme.dpi(this, 4), 0);
         tools.addView(sizeLabel);
-        SeekBar size = new SeekBar(this);
-        size.setMax(58);
-        size.setProgress((int) page.brushDp - 2);
-        size.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar s, int v, boolean u) { page.brushDp = v + 2; }
-            @Override public void onStartTrackingTouch(SeekBar s) {}
-            @Override public void onStopTrackingTouch(SeekBar s) {}
+        // brush size typed in, with − / + for one step (more precise than a slider)
+        final android.widget.EditText size = new android.widget.EditText(this);
+        size.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        size.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+        size.setSingleLine(true);
+        size.setGravity(Gravity.CENTER);
+        size.setTextColor(Theme.GOLD_LIGHT);
+        size.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        size.setBackground(Theme.card(this, 0x55000000));
+        size.setText(fmtSize(page.brushDp));
+        size.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void afterTextChanged(android.text.Editable s) {
+                try {
+                    float v = Float.parseFloat(s.toString().replace(',', '.'));
+                    if (v >= 0.5f && v <= 120f) page.brushDp = v;
+                } catch (NumberFormatException ignored) {
+                }
+            }
         });
-        tools.addView(size, new LinearLayout.LayoutParams(Theme.dpi(this, 170), ViewGroup.LayoutParams.WRAP_CONTENT));
+        size.setOnEditorActionListener((v, id, ev) -> {
+            size.setText(fmtSize(page.brushDp));
+            size.clearFocus();
+            android.view.inputmethod.InputMethodManager im =
+                    (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (im != null) im.hideSoftInputFromWindow(size.getWindowToken(), 0);
+            return true;
+        });
+        TextView minus = Theme.button(this, "−", false);
+        minus.setOnClickListener(v -> {
+            page.brushDp = Math.max(0.5f, page.brushDp - 1);
+            size.setText(fmtSize(page.brushDp));
+        });
+        TextView plus = Theme.button(this, "+", false);
+        plus.setOnClickListener(v -> {
+            page.brushDp = Math.min(120f, page.brushDp + 1);
+            size.setText(fmtSize(page.brushDp));
+        });
+        tools.addView(minus);
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(Theme.dpi(this, 76), ViewGroup.LayoutParams.WRAP_CONTENT);
+        sp.leftMargin = sp.rightMargin = Theme.dpi(this, 6);
+        tools.addView(size, sp);
+        tools.addView(plus);
+        tools.addView(gap());
         tools.addView(gap());
         final TextView spot = Theme.button(this, "Repérer les cases", false);
         spot.setOnClickListener(v -> {
@@ -448,6 +484,21 @@ public final class MainActivity extends Activity {
         });
         tools.addView(contours);
         tools.addView(gap());
+        if (page.hasRenderModes()) {
+            final String[] looks = {"Rendu : peinture", "Rendu : feutre", "Rendu : crayon"};
+            final android.content.SharedPreferences prefs = getSharedPreferences("reglages", MODE_PRIVATE);
+            final int[] look = {Math.max(0, Math.min(2, prefs.getInt("rendu", 1)))};
+            page.setRenderMode(look[0]);
+            final TextView render = Theme.button(this, looks[look[0]], false);
+            render.setOnClickListener(v -> {
+                look[0] = (look[0] + 1) % 3;
+                page.setRenderMode(look[0]);
+                render.setText(looks[look[0]]);
+                prefs.edit().putInt("rendu", look[0]).apply();
+            });
+            tools.addView(render);
+            tools.addView(gap());
+        }
         TextView palette = Theme.button(this, "Ma couleur", false);
         palette.setOnClickListener(v -> editColor(page.selected));
         tools.addView(palette);
@@ -559,6 +610,10 @@ public final class MainActivity extends Activity {
             refreshBar();
             saveNow();
         });
+    }
+
+    private static String fmtSize(float v) {
+        return v == Math.round(v) ? String.valueOf(Math.round(v)) : String.valueOf(Math.round(v * 10) / 10f).replace('.', ',');
     }
 
     private void celebrate() {
