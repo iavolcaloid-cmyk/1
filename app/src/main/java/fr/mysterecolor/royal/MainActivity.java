@@ -349,6 +349,8 @@ public final class MainActivity extends Activity {
         relayout = null; // the page stretches by itself
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         int[] colors = !e.test && e.locked && e.custom != null ? e.custom.clone() : art.palette;
+        final android.content.SharedPreferences prefs = prefs();
+        ColoringView.initialRenderMode = Math.max(0, Math.min(2, prefs.getInt("rendu", 1)));
         try {
             page = new ColoringView(this, art, paint, colors);
         } catch (OutOfMemoryError oom) {
@@ -356,6 +358,10 @@ public final class MainActivity extends Activity {
             message("Mémoire insuffisante", "Ferme les autres applications puis réessaie. Ta progression n’a pas été touchée.");
             return;
         }
+        // last settings used (brush size, tool, outlines)
+        page.brushDp = Math.max(0.5f, Math.min(120f, prefs.getFloat("taille", page.brushDp)));
+        if (prefs.getBoolean("gomme", false)) page.tool = ColoringView.Tool.ERASER;
+        if (prefs.getBoolean("contours", false)) page.setLinesAlways(true);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackground(new ImperialBackdrop(getResources().getDisplayMetrics().density));
@@ -409,9 +415,10 @@ public final class MainActivity extends Activity {
         ColoringView.Tool[] toolValues = {ColoringView.Tool.BRUSH, ColoringView.Tool.ERASER};
         for (int k = 0; k < 2; k++) {
             final ColoringView.Tool tool = toolValues[k];
-            final TextView b = Theme.button(this, toolNames[k], k == 0);
+            final TextView b = Theme.button(this, toolNames[k], (k == 1) == (page.tool == ColoringView.Tool.ERASER));
             b.setOnClickListener(v -> {
                 page.tool = tool;
+                prefs.edit().putBoolean("gomme", tool == ColoringView.Tool.ERASER).apply();
                 for (TextView o : toolButtons) Theme.style(o, o == b);
             });
             toolButtons.add(b);
@@ -439,7 +446,10 @@ public final class MainActivity extends Activity {
             @Override public void afterTextChanged(android.text.Editable s) {
                 try {
                     float v = Float.parseFloat(s.toString().replace(',', '.'));
-                    if (v >= 0.5f && v <= 120f) page.brushDp = v;
+                    if (v >= 0.5f && v <= 120f) {
+                        page.brushDp = v;
+                        prefs.edit().putFloat("taille", v).apply();
+                    }
                 } catch (NumberFormatException ignored) {
                 }
             }
@@ -455,11 +465,13 @@ public final class MainActivity extends Activity {
         TextView minus = Theme.button(this, "−", false);
         minus.setOnClickListener(v -> {
             page.brushDp = Math.max(0.5f, page.brushDp - 1);
+            prefs.edit().putFloat("taille", page.brushDp).apply();
             size.setText(fmtSize(page.brushDp));
         });
         TextView plus = Theme.button(this, "+", false);
         plus.setOnClickListener(v -> {
             page.brushDp = Math.min(120f, page.brushDp + 1);
+            prefs.edit().putFloat("taille", page.brushDp).apply();
             size.setText(fmtSize(page.brushDp));
         });
         tools.addView(minus);
@@ -476,35 +488,25 @@ public final class MainActivity extends Activity {
         });
         tools.addView(spot);
         tools.addView(gap());
-        final TextView contours = Theme.button(this, "Contours : s’effacent en coloriant", false);
+        final TextView contours = Theme.button(this, page.linesAlways ? "Contours : toujours visibles" : "Contours : s’effacent en coloriant", page.linesAlways);
         contours.setOnClickListener(v -> {
             page.setLinesAlways(!page.linesAlways);
+            prefs.edit().putBoolean("contours", page.linesAlways).apply();
             contours.setText(page.linesAlways ? "Contours : toujours visibles" : "Contours : s’effacent en coloriant");
             Theme.style(contours, page.linesAlways);
         });
         tools.addView(contours);
         tools.addView(gap());
-        if (!page.hasRenderModes()) {
-            final TextView render = Theme.button(this, "Rendu : indisponible", false);
-            render.setOnClickListener(v -> message("Rendu indisponible",
-                    "Les bords lisses et les rendus peinture / feutre / crayon n’ont pas pu démarrer sur cette tablette.\n\nDétail : " + page.renderError));
-            tools.addView(render);
-            tools.addView(gap());
-        } else {
-            final String[] looks = {"Rendu : peinture", "Rendu : feutre", "Rendu : crayon"};
-            final android.content.SharedPreferences prefs = getSharedPreferences("reglages", MODE_PRIVATE);
-            final int[] look = {Math.max(0, Math.min(2, prefs.getInt("rendu", 1)))};
-            page.setRenderMode(look[0]);
-            final TextView render = Theme.button(this, looks[look[0]], false);
-            render.setOnClickListener(v -> {
-                look[0] = (look[0] + 1) % 3;
-                page.setRenderMode(look[0]);
-                render.setText(looks[look[0]]);
-                prefs.edit().putInt("rendu", look[0]).apply();
-            });
-            tools.addView(render);
-            tools.addView(gap());
-        }
+        final String[] looks = {"Rendu : peinture", "Rendu : feutre", "Rendu : crayon"};
+        final TextView render = Theme.button(this, looks[page.renderMode()], false);
+        render.setOnClickListener(v -> {
+            int next = (page.renderMode() + 1) % 3;
+            page.setRenderMode(next);
+            render.setText(looks[next]);
+            prefs().edit().putInt("rendu", next).apply();
+        });
+        tools.addView(render);
+        tools.addView(gap());
         TextView palette = Theme.button(this, "Ma couleur", false);
         palette.setOnClickListener(v -> editColor(page.selected));
         tools.addView(palette);
@@ -616,6 +618,10 @@ public final class MainActivity extends Activity {
             refreshBar();
             saveNow();
         });
+    }
+
+    private android.content.SharedPreferences prefs() {
+        return getSharedPreferences("reglages", MODE_PRIVATE);
     }
 
     private static String fmtSize(float v) {
