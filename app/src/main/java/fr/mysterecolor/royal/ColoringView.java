@@ -105,6 +105,7 @@ final class ColoringView extends View {
         }
         for (int r = 1; r <= art.regions; r++) regionDone[r] = isDone(r);
         computeLines(0, 0, art.w, art.h);
+        rbnd = markRegionEdges();
         edge = new byte[art.w * art.h];
         markEdges(0, 0, art.w, art.h);
         buildShades();
@@ -390,6 +391,7 @@ final class ColoringView extends View {
         linesAlways = on;
         computeLines(0, 0, art.w, art.h);
         lineTiles.refreshAll(i -> (lines[i] & 0xff) << 24);
+        sharpAll();
         invalidate();
     }
 
@@ -474,6 +476,7 @@ final class ColoringView extends View {
             ly1 = Math.max(ly1, dy1 + 1);
             refreshPaint(dx0, dy0, dx1 + 1, dy1 + 1);
             if (hiliteTiles != null) hiliteTiles.refresh(this::hilitePixel, dx0, dy0, dx1 + 1, dy1 + 1);
+            sharpDirty(dx0 - 1, dy0 - 1, dx1 + 2, dy1 + 2);
             dx0 = dy0 = Integer.MAX_VALUE;
             dx1 = dy1 = -1;
         }
@@ -500,17 +503,22 @@ final class ColoringView extends View {
         colors = c.clone();
         buildShades();
         paintTiles.refreshAll(this::hiPixel);
+        sharpAll();
         invalidate();
     }
 
     void select(int k) {
         selected = k;
-        if (highlight) rebuildHilite();
+        if (highlight) {
+            rebuildHilite();
+            sharpAll();
+        }
         invalidate();
     }
 
     void setHighlight(boolean on) {
         highlight = on;
+        sharpAll();
         if (on) rebuildHilite();
         else if (hiliteTiles != null) {
             hiliteTiles.recycle();
@@ -582,6 +590,318 @@ final class ColoringView extends View {
         anim.start();
     }
 
+    // ------------------------------------------------------------ sharp zoom
+
+    /** From this zoom on, the visible part is redrawn at screen resolution. */
+    private static final float SHARP_FROM = 1.6f;
+    private static final int LINE_RGB = 0x7d6c78, HILITE_RGB = 0xe0b45c;
+    /** Outline width: margin of the cell vote below which a pixel is on the outline. */
+    private static final float LINE_T = 0.34f, LINE_S = 0.13f;
+    /** Vote weights for a point at fractional position (16 steps per axis) inside its 4x4 neighbourhood. */
+    private static final float[][] WT = new float[256][16];
+    static {
+        for (int qy = 0; qy < 16; qy++)
+            for (int qx = 0; qx < 16; qx++) {
+                float fx = (qx + 0.5f) / 16f, fy = (qy + 0.5f) / 16f;
+                float[] w = WT[qy * 16 + qx];
+                float tot = 0;
+                for (int dy = -1; dy <= 2; dy++)
+                    for (int dx = -1; dx <= 2; dx++) {
+                        float ex = dx - fx, ey = dy - fy;
+                        float v = (float) Math.exp(-(ex * ex + ey * ey) * 0.69f);
+                        w[(dy + 1) * 4 + dx + 1] = v;
+                        tot += v;
+                    }
+                for (int k = 0; k < 16; k++) w[k] /= tot;
+            }
+    }
+
+    /** rbnd[i] != 0: another cell lies within 2 pixels. */
+    private byte[] rbnd;
+    private Sharp sharp, sharpPrev;
+    private final RectF pageVisible = new RectF(), tileDst = new RectF();
+    private final Paint sharpPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+    private final Runnable sharpRebuild = this::rebuildSharp;
+    private int[] sharpBuf = new int[Sharp.SIZE * Sharp.SIZE];
+
+    private byte[] markRegionEdges() {
+        int w = art.w, h = art.h;
+        byte[] near = new byte[w * h], out = new byte[w * h];
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++) {
+                int i = y * w + x, r = art.region(i);
+                if ((x + 1 < w && art.region(i + 1) != r) || (y + 1 < h && art.region(i + w) != r)) {
+                    near[i] = 1;
+                    if (x + 1 < w) near[i + 1] = 1;
+                    if (y + 1 < h) near[i + w] = 1;
+                }
+            }
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++) {
+                byte e = 0;
+                outer:
+                for (int yy = Math.max(0, y - 2); yy <= Math.min(h - 1, y + 2); yy++)
+                    for (int xx = Math.max(0, x - 2); xx <= Math.min(w - 1, x + 2); xx++)
+                        if (near[yy * w + xx] != 0) { e = 1; break outer; }
+                out[y * w + x] = e;
+            }
+        return out;
+    }
+
+    private static int mix(int under, int rgb, float a) {
+        int r = (under >> 16) & 0xff, g = (under >> 8) & 0xff, b = under & 0xff;
+        r += Math.round((((rgb >> 16) & 0xff) - r) * a);
+        g += Math.round((((rgb >> 8) & 0xff) - g) * a);
+        b += Math.round(((rgb & 0xff) - b) * a);
+        return 0xff000000 | (r << 16) | (g << 8) | b;
+    }
+
+    private int ink(int v) {
+        return v == 0 ? Theme.PAPER : colors[v - 1];
+    }
+
+    /** The page at one point (image coordinates), colour, spotting tint and outline together. */
+    private int sharpPixel(float px, float py, boolean hl) {
+        int w = art.w, h = art.h;
+        int ax = Math.min(w - 1, Math.max(0, (int) px)), ay = Math.min(h - 1, Math.max(0, (int) py));
+        int ai = ay * w + ax;
+        float gx = px - 0.5f, gy = py - 0.5f;
+        int ix = (int) Math.floor(gx), iy = (int) Math.floor(gy);
+        int qx = Math.min(15, (int) ((gx - ix) * 16)), qy = Math.min(15, (int) ((gy - iy) * 16));
+        float[] wt = WT[qy * 16 + qx];
+        int col;
+        if (edge[ai] == 0) col = ink(paint[ai]);
+        else {
+            // smooth vote among the colours of the four nearest pixels
+            int c0 = at(ix, iy), c1 = at(ix + 1, iy), c2 = at(ix, iy + 1), c3 = at(ix + 1, iy + 1);
+            float s0 = 0, s1 = 0, s2 = 0, s3 = 0;
+            for (int dy = -1; dy <= 2; dy++)
+                for (int dx = -1; dx <= 2; dx++) {
+                    int c = at(ix + dx, iy + dy);
+                    float wv = wt[(dy + 1) * 4 + dx + 1];
+                    if (c == c0) s0 += wv;
+                    if (c == c1) s1 += wv;
+                    if (c == c2) s2 += wv;
+                    if (c == c3) s3 += wv;
+                }
+            int best = c0; float bs = s0;
+            if (s1 > bs) { best = c1; bs = s1; }
+            if (s2 > bs) { best = c2; bs = s2; }
+            if (s3 > bs) { best = c3; bs = s3; }
+            int sec = -1; float ss = -1;
+            if (c0 != best && s0 > ss) { sec = c0; ss = s0; }
+            if (c1 != best && s1 > ss) { sec = c1; ss = s1; }
+            if (c2 != best && s2 > ss) { sec = c2; ss = s2; }
+            if (c3 != best && s3 > ss) { sec = c3; ss = s3; }
+            col = ink(best) | 0xff000000;
+            if (sec >= 0) {
+                float t = 0.5f + 0.5f * Math.min(1f, (bs - ss) / 0.22f);
+                col = mix(ink(sec), col, t);
+            }
+        }
+        col |= 0xff000000;
+        if (hl && art.colorOf(art.region(ai)) == selected && paint[ai] - 1 != selected)
+            col = mix(col, HILITE_RGB, 110 / 255f);
+        if (rbnd[ai] != 0 && !covered(ai)) {
+            int c0 = reg(ix, iy), c1 = reg(ix + 1, iy), c2 = reg(ix, iy + 1), c3 = reg(ix + 1, iy + 1);
+            if (c0 != c1 || c0 != c2 || c0 != c3 || rbnd[ai] != 0) {
+                float s0 = 0, s1 = 0, s2 = 0, s3 = 0;
+                for (int dy = -1; dy <= 2; dy++)
+                    for (int dx = -1; dx <= 2; dx++) {
+                        int c = reg(ix + dx, iy + dy);
+                        float wv = wt[(dy + 1) * 4 + dx + 1];
+                        if (c == c0) s0 += wv;
+                        if (c == c1) s1 += wv;
+                        if (c == c2) s2 += wv;
+                        if (c == c3) s3 += wv;
+                    }
+                int best = c0; float bs = s0;
+                if (s1 > bs) { best = c1; bs = s1; }
+                if (s2 > bs) { best = c2; bs = s2; }
+                if (s3 > bs) { best = c3; bs = s3; }
+                float ss = -1;
+                if (c0 != best && s0 > ss) ss = s0;
+                if (c1 != best && s1 > ss) ss = s1;
+                if (c2 != best && s2 > ss) ss = s2;
+                if (c3 != best && s3 > ss) ss = s3;
+                if (ss >= 0) {
+                    float a = (LINE_T - (bs - ss)) / LINE_S;
+                    if (a > 0) col = mix(col, LINE_RGB, Math.min(1f, a) * (200 / 255f));
+                }
+            }
+        }
+        return col;
+    }
+
+    private int reg(int x, int y) {
+        x = x < 0 ? 0 : (x >= art.w ? art.w - 1 : x);
+        y = y < 0 ? 0 : (y >= art.h ? art.h - 1 : y);
+        return art.region(y * art.w + x);
+    }
+
+    /** Fills buf with the layer pixels [u0,u1)×[v0,v1) (row length u1-u0). */
+    private void sharpFill(Sharp L, int[] buf, int u0, int v0, int u1, int v1, boolean hl) {
+        int k = 0;
+        for (int v = v0; v < v1; v++) {
+            float py = L.oy + (v + 0.5f) / L.z;
+            for (int u = u0; u < u1; u++) buf[k++] = sharpPixel(L.ox + (u + 0.5f) / L.z, py, hl);
+        }
+    }
+
+    private void queueTile(final Sharp L, final int t) {
+        L.queued[t] = true;
+        final int st = L.stamp[t];
+        final boolean hl = highlight && selected >= 0;
+        Sharp.POOL.execute(() -> {
+            if (L.dead) return;
+            int tw = L.tileW(t), th = L.tileH(t);
+            int u0 = (t % L.cols) * Sharp.SIZE, v0 = (t / L.cols) * Sharp.SIZE;
+            int[] buf = new int[tw * th];
+            try {
+                sharpFill(L, buf, u0, v0, u0 + tw, v0 + th, hl);
+            } catch (RuntimeException e) {
+                // the page changed under us: done again below
+            }
+            if (L.dead) return;
+            final Bitmap b = Bitmap.createBitmap(buf, tw, th, Bitmap.Config.ARGB_8888);
+            post(() -> {
+                if (L.dead || L != sharp) { b.recycle(); return; }
+                if (L.stamp[t] != st) { b.recycle(); queueTile(L, t); return; }
+                if (L.bmp[t] != null) L.bmp[t].recycle();
+                else L.ready++;
+                L.bmp[t] = b;
+                L.queued[t] = false;
+                if (L.complete() && sharpPrev != null) {
+                    sharpPrev.recycle();
+                    sharpPrev = null;
+                }
+                invalidate();
+            });
+        });
+    }
+
+    /** Called after each frame: (re)builds the sharp layer once the zoom has settled. */
+    private void checkSharp() {
+        boolean want = scale >= SHARP_FROM && !showResult && getWidth() > 0 && !pageVisible.isEmpty();
+        if (!want) {
+            removeCallbacks(sharpRebuild);
+            if (sharp != null || sharpPrev != null) dropSharp();
+            return;
+        }
+        if (sharp != null && Math.abs(sharp.z - scale) < scale * 0.01f && sharp.rect.contains(pageVisible)) {
+            removeCallbacks(sharpRebuild);
+            return;
+        }
+        removeCallbacks(sharpRebuild);
+        postDelayed(sharpRebuild, 140);
+    }
+
+    private void rebuildSharp() {
+        if (scale < SHARP_FROM || showResult || pageVisible.isEmpty()) return;
+        RectF r = new RectF(pageVisible);
+        r.inset(-r.width() * 0.12f, -r.height() * 0.12f);
+        if (!r.intersect(0, 0, art.w, art.h)) return;
+        float z = scale;
+        int w = (int) Math.ceil(r.width() * z), h = (int) Math.ceil(r.height() * z);
+        if (w <= 0 || h <= 0 || (long) w * h > 12_000_000L) return;
+        // keep what is already sharp on screen until the new layer is ready
+        if (sharpPrev != null) sharpPrev.recycle();
+        sharpPrev = sharp != null && sharp.ready > 0 ? sharp : null;
+        if (sharp != null && sharpPrev == null) sharp.recycle();
+        if (sharpPrev != null) sharpPrev.dead = true; // no more background work for it
+        final Sharp L = new Sharp(r.left, r.top, z, w, h);
+        sharp = L;
+        // from the centre of the screen outwards
+        final float cx = (pageVisible.centerX() - L.ox) * z, cy = (pageVisible.centerY() - L.oy) * z;
+        Integer[] order = new Integer[L.bmp.length];
+        for (int t = 0; t < order.length; t++) order[t] = t;
+        java.util.Arrays.sort(order, (a, b) -> Float.compare(dist(L, a, cx, cy), dist(L, b, cx, cy)));
+        for (int t : order) queueTile(L, t);
+    }
+
+    private static float dist(Sharp L, int t, float cx, float cy) {
+        float x = (t % L.cols + 0.5f) * Sharp.SIZE - cx, y = (t / L.cols + 0.5f) * Sharp.SIZE - cy;
+        return x * x + y * y;
+    }
+
+    /** Pixels of the image rectangle [x0,x1)×[y0,y1) changed. */
+    private void sharpDirty(int x0, int y0, int x1, int y1) {
+        if (sharpPrev != null) {
+            for (int t = 0; t < sharpPrev.bmp.length; t++) {
+                if (sharpPrev.bmp[t] == null) continue;
+                sharpPrev.tileRect(t, tileDst);
+                if (tileDst.intersects(x0, y0, x1, y1)) {
+                    sharpPrev.bmp[t].recycle();
+                    sharpPrev.bmp[t] = null;
+                }
+            }
+        }
+        Sharp L = sharp;
+        if (L == null) return;
+        int u0 = Math.max(0, (int) Math.floor((x0 - L.ox) * L.z)), v0 = Math.max(0, (int) Math.floor((y0 - L.oy) * L.z));
+        int u1 = Math.min(L.w, (int) Math.ceil((x1 - L.ox) * L.z)), v1 = Math.min(L.h, (int) Math.ceil((y1 - L.oy) * L.z));
+        if (u0 >= u1 || v0 >= v1) return;
+        boolean small = (long) (u1 - u0) * (v1 - v0) <= 250_000L;
+        boolean hl = highlight && selected >= 0;
+        for (int ty = v0 / Sharp.SIZE; ty <= (v1 - 1) / Sharp.SIZE; ty++)
+            for (int tx = u0 / Sharp.SIZE; tx <= (u1 - 1) / Sharp.SIZE; tx++) {
+                int t = ty * L.cols + tx;
+                L.stamp[t]++;
+                Bitmap b = L.bmp[t];
+                if (b != null && small) {
+                    int ox = tx * Sharp.SIZE, oy = ty * Sharp.SIZE;
+                    int a0 = Math.max(u0, ox), b0 = Math.max(v0, oy);
+                    int a1 = Math.min(u1, ox + b.getWidth()), b1 = Math.min(v1, oy + b.getHeight());
+                    int rw = a1 - a0, rh = b1 - b0;
+                    if (rw <= 0 || rh <= 0) continue;
+                    if (sharpBuf.length < rw * rh) sharpBuf = new int[rw * rh];
+                    sharpFill(L, sharpBuf, a0, b0, a1, b1, hl);
+                    b.setPixels(sharpBuf, 0, rw, a0 - ox, b0 - oy, rw, rh);
+                } else if (!L.queued[t]) {
+                    queueTile(L, t);
+                }
+            }
+    }
+
+    /** Everything changed (palette, spotting, outlines): redo the layer, keeping it on screen meanwhile. */
+    private void sharpAll() {
+        if (sharpPrev != null) {
+            sharpPrev.recycle();
+            sharpPrev = null;
+        }
+        Sharp L = sharp;
+        if (L == null) return;
+        for (int t = 0; t < L.bmp.length; t++) {
+            L.stamp[t]++;
+            if (!L.queued[t]) queueTile(L, t);
+        }
+    }
+
+    private void dropSharp() {
+        if (sharp != null) sharp.recycle();
+        if (sharpPrev != null) sharpPrev.recycle();
+        sharp = sharpPrev = null;
+    }
+
+    private void clipOutReady(Canvas c, Sharp L) {
+        if (L == null) return;
+        for (int t = 0; t < L.bmp.length; t++)
+            if (L.bmp[t] != null) {
+                L.tileRect(t, tileDst);
+                c.clipOutRect(tileDst);
+            }
+    }
+
+    private void drawSharp(Canvas c, Sharp L) {
+        for (int t = 0; t < L.bmp.length; t++) {
+            Bitmap b = L.bmp[t];
+            if (b == null) continue;
+            L.tileRect(t, tileDst);
+            if (!RectF.intersects(tileDst, visible)) continue;
+            c.drawBitmap(b, null, tileDst, sharpPaint);
+        }
+    }
+
     // ------------------------------------------------------------ view / gestures
 
     @Override
@@ -628,15 +948,32 @@ final class ColoringView extends View {
         if (showResult && resultTiles != null) {
             resultTiles.draw(c, tilePaint, visible);
         } else {
-            c.save();
-            c.scale(1f / F, 1f / F);
-            hiVisible.set(visible.left * F, visible.top * F, visible.right * F, visible.bottom * F);
-            paintTiles.draw(c, tilePaint, hiVisible);
-            c.restore();
-            if (hiliteTiles != null) hiliteTiles.draw(c, hilitePaint, visible);
-            linePaint.setFilterBitmap(smooth);
-            linePaint.setAlpha(scale < 0.5f ? 150 : 255);
-            lineTiles.draw(c, linePaint, visible);
+            Sharp L = sharp;
+            pageVisible.set(visible);
+            if (!pageVisible.intersect(0, 0, art.w, art.h)) pageVisible.setEmpty();
+            boolean full = L != null && L.complete() && L.rect.contains(pageVisible);
+            if (!full) {
+                c.save();
+                clipOutReady(c, L);
+                clipOutReady(c, sharpPrev);
+                c.save();
+                c.scale(1f / F, 1f / F);
+                hiVisible.set(visible.left * F, visible.top * F, visible.right * F, visible.bottom * F);
+                paintTiles.draw(c, tilePaint, hiVisible);
+                c.restore();
+                if (hiliteTiles != null) hiliteTiles.draw(c, hilitePaint, visible);
+                linePaint.setFilterBitmap(smooth);
+                linePaint.setAlpha(scale < 0.5f ? 150 : 255);
+                lineTiles.draw(c, linePaint, visible);
+                c.restore();
+                if (sharpPrev != null) {
+                    c.save();
+                    clipOutReady(c, L);
+                    drawSharp(c, sharpPrev);
+                    c.restore();
+                }
+            }
+            if (L != null) drawSharp(c, L);
             if (hoverRegion > 0) {
                 hoverPaint.setColor(0xffd4a03c);
                 c.drawPath(hoverPath, hoverPaint);
@@ -644,6 +981,7 @@ final class ColoringView extends View {
         }
         c.restore();
         if (!showResult) drawNumbers(c);
+        checkSharp();
         // no brush ring: the S Pen already shows its own pointer
     }
 
@@ -903,9 +1241,8 @@ final class ColoringView extends View {
     }
 
     private float radius(float pressure, boolean stylus) {
-        float base = brushDp * density / scale;
-        if (stylus) base *= 0.45f + 0.75f * Math.min(1f, Math.max(0f, pressure));
-        return Math.max(0.7f, base);
+        // a felt-tip keeps its width: pressure does not thin the stroke
+        return Math.max(0.7f, brushDp * density / scale);
     }
 
     private void stampAt(float x, float y, float pressure, boolean stylus) {
@@ -943,6 +1280,7 @@ final class ColoringView extends View {
     }
 
     void release() {
+        dropSharp();
         paintTiles.recycle();
         lineTiles.recycle();
         if (hiliteTiles != null) hiliteTiles.recycle();
