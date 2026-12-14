@@ -1228,7 +1228,8 @@ final class ColoringView extends View {
 
     private float radius(float pressure, boolean stylus) {
         // a felt-tip keeps its width: pressure does not thin the stroke
-        return Math.max(0.7f, brushDp * density / scale);
+        // never thinner than the page's own pixels, or the line would break into dots
+        return Math.max(1.1f, brushDp * density / scale);
     }
 
     private void stampAt(float x, float y, float pressure, boolean stylus) {
