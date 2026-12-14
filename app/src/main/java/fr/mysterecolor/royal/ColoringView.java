@@ -752,7 +752,9 @@ final class ColoringView extends View {
                 // the page changed under us: done again below
             }
             if (L.dead) return;
-            final Bitmap b = Bitmap.createBitmap(buf, tw, th, Bitmap.Config.ARGB_8888);
+            // mutable, so strokes can later update it in place
+            final Bitmap b = Bitmap.createBitmap(tw, th, Bitmap.Config.ARGB_8888);
+            b.setPixels(buf, 0, tw, 0, 0, tw, th);
             post(() -> {
                 if (L.dead || L != sharp) return;
                 if (L.stamp[t] != st) { queueTile(L, t); return; }
@@ -832,7 +834,7 @@ final class ColoringView extends View {
                 int t = ty * L.cols + tx;
                 L.stamp[t]++;
                 Bitmap b = L.bmp[t];
-                if (b != null && small) {
+                if (b != null && small && b.isMutable()) {
                     int ox = tx * Sharp.SIZE, oy = ty * Sharp.SIZE;
                     int a0 = Math.max(u0, ox), b0 = Math.max(v0, oy);
                     int a1 = Math.min(u1, ox + b.getWidth()), b1 = Math.min(v1, oy + b.getHeight());
