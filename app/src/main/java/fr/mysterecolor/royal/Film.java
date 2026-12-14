@@ -142,7 +142,7 @@ final class Film {
             int sy = Math.min(h - 1, (int) (y / scale));
             for (int x = 0; x < bw; x++) {
                 int sx = Math.min(w - 1, (int) (x / scale));
-                int v = baseline[sy * w + sx];
+                int v = baseline[(sy * 2) * (w * 2) + sx * 2];
                 px[y * bw + x] = v == 0 ? paper : colors[v - 1];
             }
         }
@@ -168,14 +168,15 @@ final class Film {
         out.write(bb.array());
     }
 
-    static Film read(DataInputStream in, int size) throws IOException {
+    static Film read(DataInputStream in, int w, int h) throws IOException {
         if (in.readInt() != MAGIC || in.readInt() != 1) throw new IOException("film");
         Film f = new Film();
         if (in.readBoolean()) {
             int n = in.readInt();
-            if (n != size) throw new IOException("film size");
+            if (n != w * h && n != w * h * 4) throw new IOException("film size");
             f.baseline = new byte[n];
             in.readFully(f.baseline);
+            if (n == w * h) f.baseline = Store.fine(f.baseline, w, h); // saved before 1.21
         }
         int n = in.readInt();
         if (n < 0 || n > 10_000_000) throw new IOException("film count");

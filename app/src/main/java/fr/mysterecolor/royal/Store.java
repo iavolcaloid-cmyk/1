@@ -135,15 +135,17 @@ final class Store {
     }
 
     /** Returns null when the drawing was never started. Falls back to the backup copy. */
-    static byte[] loadPaint(Context c, String id, int size, int maxColor) {
+    static byte[] loadPaint(Context c, String id, int w, int h, int maxColor) {
         File f = paintFile(c, id);
+        int fine = w * h * 4;
         for (File candidate : new File[]{f, new File(f.getPath() + ".bak")}) {
             if (!candidate.exists()) continue;
             try (InputStream in = new InflaterInputStream(new BufferedInputStream(new FileInputStream(candidate)))) {
-                byte[] data = new byte[size];
+                byte[] data = new byte[fine];
                 int off = 0, n;
-                while (off < size && (n = in.read(data, off, size - off)) > 0) off += n;
-                if (off != size || in.read() != -1) continue;
+                while (off < fine && (n = in.read(data, off, fine - off)) > 0) off += n;
+                if (off == w * h) data = fine(java.util.Arrays.copyOf(data, off), w, h); // saved before 1.21
+                else if (off != fine || in.read() != -1) continue;
                 boolean valid = true;
                 for (byte v : data) if ((v & 0xff) > maxColor) { valid = false; break; }
                 if (valid) return data;
@@ -151,6 +153,22 @@ final class Store {
             }
         }
         return null;
+    }
+
+    /** A colouring saved at the drawing's size, spread on the finer colour grid. */
+    static byte[] fine(byte[] coarse, int w, int h) {
+        int pw = w * 2;
+        byte[] out = new byte[w * h * 4];
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++) {
+                byte v = coarse[y * w + x];
+                int f = (y * 2) * pw + x * 2;
+                out[f] = v;
+                out[f + 1] = v;
+                out[f + pw] = v;
+                out[f + pw + 1] = v;
+            }
+        return out;
     }
 
     static synchronized void savePaint(Context c, String id, byte[] paint) throws IOException {
@@ -181,11 +199,11 @@ final class Store {
     }
 
     /** The recorded strokes of a drawing, or null if there are none (or the file is damaged). */
-    static Film loadFilm(Context c, String id, int size) {
+    static Film loadFilm(Context c, String id, int w, int h) {
         File f = filmFile(c, id);
         if (!f.exists()) return null;
         try (java.io.DataInputStream in = new java.io.DataInputStream(new InflaterInputStream(new BufferedInputStream(new FileInputStream(f))))) {
-            return Film.read(in, size);
+            return Film.read(in, w, h);
         } catch (Exception e) {
             return null;
         }

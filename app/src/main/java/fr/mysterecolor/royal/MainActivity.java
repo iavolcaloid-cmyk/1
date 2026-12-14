@@ -329,8 +329,8 @@ public final class MainActivity extends Activity {
                 try (InputStream in = getAssets().open("art/" + e.dir + "/art.bin")) {
                     art = Art.read(in);
                 }
-                byte[] paint = Store.loadPaint(this, e.id, art.w * art.h, art.palette.length);
-                Film loaded = e.test ? null : Store.loadFilm(this, e.id, art.w * art.h);
+                byte[] paint = Store.loadPaint(this, e.id, art.w, art.h, art.palette.length);
+                Film loaded = e.test ? null : Store.loadFilm(this, e.id, art.w, art.h);
                 if (!e.test && loaded == null) {
                     loaded = new Film();
                     if (paint != null) for (byte v : paint) if (v != 0) { loaded.baseline = paint.clone(); break; }
@@ -1153,7 +1153,7 @@ public final class MainActivity extends Activity {
             for (int x = 0; x < tw; x++) {
                 int sx = Math.min(art.w - 1, (int) ((x + .5f) * art.w / tw));
                 int i = sy * art.w + sx;
-                int v = paint[i];
+                int v = paint[(sy * 2) * (art.w * 2) + sx * 2];
                 int c = v == 0 ? Theme.PAPER : colors[v - 1];
                 if (v == 0 && sx + 1 < art.w && art.region(i) != art.region(i + 1)) c = 0xffb4a8b0;
                 px[y * tw + x] = c;

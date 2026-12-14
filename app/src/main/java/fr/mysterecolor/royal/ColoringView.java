@@ -39,6 +39,8 @@ final class ColoringView extends View {
     boolean linesAlways = false;      // option: keep cell outlines visible under the colour
     Listener listener;
 
+    /** The colour is kept twice as fine as the drawing (pw x ph), so thin strokes keep an even width. */
+    final int pw, ph;
     private final int[] regionCorrect;
     final int[] colorCorrect;
     private long correctTotal;
@@ -88,7 +90,9 @@ final class ColoringView extends View {
         this.art = art;
         this.colors = colors.clone();
         density = getResources().getDisplayMetrics().density;
-        paint = savedPaint != null ? savedPaint : new byte[art.w * art.h];
+        pw = art.w * G;
+        ph = art.h * G;
+        paint = savedPaint != null ? savedPaint : new byte[pw * ph];
         regionCorrect = new int[art.regions + 1];
         regionDone = new boolean[art.regions + 1];
         colorCorrect = new int[art.palette.length];
@@ -96,7 +100,7 @@ final class ColoringView extends View {
         for (int i = 0; i < paint.length; i++) {
             int v = paint[i];
             if (v == 0) continue;
-            int r = art.region(i), t = art.colorOf(r);
+            int r = art.region(artIndex(i)), t = art.colorOf(r);
             if (v - 1 == t) {
                 regionCorrect[r]++;
                 colorCorrect[t]++;
@@ -106,10 +110,10 @@ final class ColoringView extends View {
         for (int r = 1; r <= art.regions; r++) regionDone[r] = isDone(r);
         computeLines(0, 0, art.w, art.h);
         rbnd = markRegionEdges();
-        edge = new byte[art.w * art.h];
-        markEdges(0, 0, art.w, art.h);
+        edge = new byte[pw * ph];
+        markEdges(0, 0, pw, ph);
         buildShades();
-        paintTiles = new Tiles(art.w * F, art.h * F, Bitmap.Config.ARGB_8888);
+        paintTiles = new Tiles(pw, ph, Bitmap.Config.ARGB_8888);
         paintTiles.refreshAll(this::hiPixel);
         lineTiles = new Tiles(art.w, art.h, Bitmap.Config.ALPHA_8);
         lineTiles.refreshAll(i -> (lines[i] & 0xff) << 24);
@@ -153,7 +157,12 @@ final class ColoringView extends View {
     // more): the border then follows a smooth curve instead of the pixel staircase. Works on
     // every Android version, on the main processor.
 
-    private static final int F = 2, LEVELS = 16, GRAIN = 256;
+    private static final int F = 2, G = 2, LEVELS = 16, GRAIN = 256;
+
+    /** The drawing pixel that holds colour pixel fi. */
+    private int artIndex(int fi) {
+        return ((fi / pw) >> 1) * art.w + ((fi % pw) >> 1);
+    }
     /** 0 = peinture, 1 = feutre, 2 = crayon. */
     private int renderMode = initialRenderMode;
     /** Look used by the next page that opens (the last one chosen). */
@@ -249,7 +258,7 @@ final class ColoringView extends View {
 
     /** Marks image pixels near a colour change in [x0,x1)×[y0,y1), widened as needed. */
     private void markEdges(int x0, int y0, int x1, int y1) {
-        int w = art.w, h = art.h;
+        int w = pw, h = ph;
         x0 = Math.max(0, x0 - 3); y0 = Math.max(0, y0 - 3);
         x1 = Math.min(w, x1 + 3); y1 = Math.min(h, y1 + 3);
         for (int y = y0; y < y1; y++) {
@@ -269,60 +278,22 @@ final class ColoringView extends View {
         }
     }
 
-    /** One display pixel of the colour layer (twice the image resolution). */
+    /** One display pixel of the colour layer: the colour grid itself. */
     private int hiPixel(int j) {
-        int W = art.w * F;
-        int u = j % W, v = j / W;
-        int ax = u / F, ay = v / F, ai = ay * art.w + ax;
-        int own = paint[ai];
-        if (edge[ai] == 0) return own == 0 ? 0 : shade(own, u, v);
-        // smooth vote among the four nearest image pixels' colours
-        int sx = u & 1, sy = v & 1;
-        int ix = sx == 0 ? ax - 1 : ax, iy = sy == 0 ? ay - 1 : ay;
-        float[] wt = VOTE[sy * 2 + sx];
-        int c0 = at(ix, iy), c1 = at(ix + 1, iy), c2 = at(ix, iy + 1), c3 = at(ix + 1, iy + 1);
-        float s0 = 0, s1 = 0, s2 = 0, s3 = 0;
-        for (int dy = -1; dy <= 2; dy++)
-            for (int dx = -1; dx <= 2; dx++) {
-                int c = at(ix + dx, iy + dy);
-                float wv = wt[(dy + 1) * 4 + dx + 1];
-                if (c == c0) s0 += wv;
-                if (c == c1) s1 += wv;
-                if (c == c2) s2 += wv;
-                if (c == c3) s3 += wv;
-            }
-        int best = c0; float bs = s0;
-        if (s1 > bs) { best = c1; bs = s1; }
-        if (s2 > bs) { best = c2; bs = s2; }
-        if (s3 > bs) { best = c3; bs = s3; }
-        int sec = -1; float ss = -1;
-        if (c0 != best && s0 > ss) { sec = c0; ss = s0; }
-        if (c1 != best && s1 > ss) { sec = c1; ss = s1; }
-        if (c2 != best && s2 > ss) { sec = c2; ss = s2; }
-        if (c3 != best && s3 > ss) { sec = c3; ss = s3; }
-        if (sec < 0) return best == 0 ? 0 : shade(best, u, v);
-        float t = 0.5f + 0.5f * Math.min(1f, (bs - ss) / 0.22f); // share of the winning colour
-        int cb = best == 0 ? 0 : shade(best, u, v), cs = sec == 0 ? 0 : shade(sec, u, v);
-        if (best == 0 || sec == 0) {
-            int col = best == 0 ? cs : cb;
-            float a = best == 0 ? 1f - t : t;
-            return (Math.round(a * 255) << 24) | (col & 0x00ffffff);
-        }
-        return Color.rgb(Math.round(Color.red(cs) + (Color.red(cb) - Color.red(cs)) * t),
-                Math.round(Color.green(cs) + (Color.green(cb) - Color.green(cs)) * t),
-                Math.round(Color.blue(cs) + (Color.blue(cb) - Color.blue(cs)) * t));
+        int own = paint[j];
+        return own == 0 ? 0 : shade(own, j % pw, j / pw);
     }
 
     private int at(int x, int y) {
-        x = x < 0 ? 0 : (x >= art.w ? art.w - 1 : x);
-        y = y < 0 ? 0 : (y >= art.h ? art.h - 1 : y);
-        return paint[y * art.w + x];
+        x = x < 0 ? 0 : (x >= pw ? pw - 1 : x);
+        y = y < 0 ? 0 : (y >= ph ? ph - 1 : y);
+        return paint[y * pw + x];
     }
 
     /** Redraws the colour layer for the image rectangle [x0,x1)×[y0,y1). */
     private void refreshPaint(int x0, int y0, int x1, int y1) {
         markEdges(x0, y0, x1, y1);
-        paintTiles.refresh(this::hiPixel, (x0 - 3) * F, (y0 - 3) * F, (x1 + 3) * F, (y1 + 3) * F);
+        paintTiles.refresh(this::hiPixel, x0, y0, x1, y1);
     }
 
     /** The colouring as an image, for the comparison with the original. */
@@ -334,7 +305,7 @@ final class ColoringView extends View {
             int sy = Math.min(art.h - 1, (int) (y / f));
             for (int x = 0; x < w; x++) {
                 int sx = Math.min(art.w - 1, (int) (x / f));
-                int v = paint[sy * art.w + sx];
+                int v = paint[(sy * G) * pw + sx * G];
                 px[y * w + x] = v == 0 ? Theme.PAPER : colors[v - 1];
             }
         }
@@ -342,16 +313,16 @@ final class ColoringView extends View {
     }
 
     private boolean isDone(int r) {
-        int a = art.area[r], c = regionCorrect[r];
-        return a - c <= Math.max(1, a * 6 / 100);
+        int a = art.area[r] * G * G, c = regionCorrect[r];
+        return a - c <= Math.max(G * G, a * 6 / 100);
     }
 
     float progress() {
-        return (float) correctTotal / (art.w * art.h);
+        return (float) correctTotal / ((long) pw * ph);
     }
 
     float colorProgress(int k) {
-        return art.colorArea[k] == 0 ? 1 : (float) colorCorrect[k] / art.colorArea[k];
+        return art.colorArea[k] == 0 ? 1 : (float) colorCorrect[k] / (art.colorArea[k] * (G * G));
     }
 
     // ------------------------------------------------------------------ lines
@@ -384,7 +355,9 @@ final class ColoringView extends View {
 
     /** Like on paper: wherever colour is laid, the printed outline disappears under it. */
     private boolean covered(int i) {
-        return !linesAlways && paint[i] != 0;
+        if (linesAlways) return false;
+        int f = ((i / art.w) * G) * pw + (i % art.w) * G;
+        return paint[f] != 0 || paint[f + 1] != 0 || paint[f + pw] != 0 || paint[f + pw + 1] != 0;
     }
 
     void setLinesAlways(boolean on) {
@@ -406,7 +379,7 @@ final class ColoringView extends View {
 
     private void apply(int i, int value) {
         int old = paint[i];
-        int r = art.region(i), t = art.colorOf(r) + 1;
+        int r = art.region(artIndex(i)), t = art.colorOf(r) + 1;
         if (old == t) {
             regionCorrect[r]--;
             colorCorrect[t - 1]--;
@@ -418,7 +391,7 @@ final class ColoringView extends View {
             correctTotal++;
         }
         paint[i] = (byte) value;
-        int x = i % art.w, y = i / art.w;
+        int x = i % pw, y = i / pw;
         if (x < dx0) dx0 = x;
         if (x > dx1) dx1 = x;
         if (y < dy0) dy0 = y;
@@ -435,20 +408,24 @@ final class ColoringView extends View {
 
     private boolean allowed(int i, int startRegion) {
         switch (guard) {
-            case NUMBER: return art.colorOf(art.region(i)) == selected;
-            case CELL: return art.region(i) == startRegion;
+            case NUMBER: return art.colorOf(art.region(artIndex(i))) == selected;
+            case CELL: return art.region(artIndex(i)) == startRegion;
             default: return true;
         }
     }
 
     private void stamp(float cx, float cy, float radius, int value, int startRegion) {
+        // on the colour grid, twice as fine as the drawing
+        cx *= G;
+        cy *= G;
+        radius *= G;
         int r = (int) Math.ceil(radius);
-        int x0 = Math.max(0, (int) (cx - r)), x1 = Math.min(art.w - 1, (int) (cx + r));
-        int y0 = Math.max(0, (int) (cy - r)), y1 = Math.min(art.h - 1, (int) (cy + r));
+        int x0 = Math.max(0, (int) (cx - r)), x1 = Math.min(pw - 1, (int) (cx + r));
+        int y0 = Math.max(0, (int) (cy - r)), y1 = Math.min(ph - 1, (int) (cy + r));
         float r2 = radius * radius;
         for (int y = y0; y <= y1; y++) {
             float dy = y + .5f - cy;
-            int row = y * art.w;
+            int row = y * pw;
             for (int x = x0; x <= x1; x++) {
                 float dx = x + .5f - cx;
                 if (dx * dx + dy * dy > r2) continue;
@@ -462,7 +439,13 @@ final class ColoringView extends View {
         for (int y = art.minY[region]; y <= art.maxY[region]; y++) {
             int i = y * art.w + art.minX[region];
             for (int x = art.minX[region]; x <= art.maxX[region]; x++, i++)
-                if (art.region(i) == region) set(i, value);
+                if (art.region(i) == region) {
+                    int f = (y * G) * pw + x * G;
+                    set(f, value);
+                    set(f + 1, value);
+                    set(f + pw, value);
+                    set(f + pw + 1, value);
+                }
         }
     }
 
@@ -470,13 +453,14 @@ final class ColoringView extends View {
     private void flush() {
         if (dx1 >= 0) {
             // lines follow the colour pixel by pixel
-            lx0 = Math.min(lx0, dx0 - 1);
-            ly0 = Math.min(ly0, dy0 - 1);
-            lx1 = Math.max(lx1, dx1 + 1);
-            ly1 = Math.max(ly1, dy1 + 1);
+            int ax0 = dx0 / G, ay0 = dy0 / G, ax1 = dx1 / G, ay1 = dy1 / G; // in drawing pixels
+            lx0 = Math.min(lx0, ax0 - 1);
+            ly0 = Math.min(ly0, ay0 - 1);
+            lx1 = Math.max(lx1, ax1 + 1);
+            ly1 = Math.max(ly1, ay1 + 1);
             refreshPaint(dx0, dy0, dx1 + 1, dy1 + 1);
-            if (hiliteTiles != null) hiliteTiles.refresh(this::hilitePixel, dx0, dy0, dx1 + 1, dy1 + 1);
-            sharpDirty(dx0 - 4, dy0 - 4, dx1 + 5, dy1 + 5); // the smoothing reaches 3 pixels around a change
+            if (hiliteTiles != null) hiliteTiles.refresh(this::hilitePixel, ax0, ay0, ax1 + 1, ay1 + 1);
+            sharpDirty(ax0 - 3, ay0 - 3, ax1 + 4, ay1 + 4); // the smoothing reaches around a change
             dx0 = dy0 = Integer.MAX_VALUE;
             dx1 = dy1 = -1;
         }
@@ -522,7 +506,9 @@ final class ColoringView extends View {
 
     private int hilitePixel(int i) {
         int r = art.region(i);
-        return art.colorOf(r) == selected && paint[i] - 1 != selected ? 0xff000000 : 0;
+        if (art.colorOf(r) != selected) return 0;
+        int f = ((i / art.w) * G) * pw + (i % art.w) * G, s1 = selected + 1;
+        return paint[f] != s1 || paint[f + 1] != s1 || paint[f + pw] != s1 || paint[f + pw + 1] != s1 ? 0xff000000 : 0;
     }
 
     private void rebuildHilite() {
@@ -657,12 +643,16 @@ final class ColoringView extends View {
         int w = art.w, h = art.h;
         int ax = Math.min(w - 1, Math.max(0, (int) px)), ay = Math.min(h - 1, Math.max(0, (int) py));
         int ai = ay * w + ax;
-        float gx = px - 0.5f, gy = py - 0.5f;
+        // colour: vote on the fine colour grid
+        float qpx = px * G, qpy = py * G;
+        int fx = Math.min(pw - 1, Math.max(0, (int) qpx)), fy = Math.min(ph - 1, Math.max(0, (int) qpy));
+        int fi = fy * pw + fx;
+        float gx = qpx - 0.5f, gy = qpy - 0.5f;
         int ix = (int) Math.floor(gx), iy = (int) Math.floor(gy);
         int qx = Math.min(15, (int) ((gx - ix) * 16)), qy = Math.min(15, (int) ((gy - iy) * 16));
         float[] wt = WT[qy * 16 + qx];
         int col;
-        if (edge[ai] == 0) col = ink(paint[ai]);
+        if (edge[fi] == 0) col = ink(paint[fi]);
         else {
             // smooth vote among the colours of the four nearest pixels
             int c0 = at(ix, iy), c1 = at(ix + 1, iy), c2 = at(ix, iy + 1), c3 = at(ix + 1, iy + 1);
@@ -692,7 +682,15 @@ final class ColoringView extends View {
             }
         }
         col |= 0xff000000;
-        if (rbnd[ai] != 0 && !covered(ai)) {
+        if (rbnd[ai] != 0 && (linesAlways || paint[fi] == 0)) {
+            // outline: vote on the drawing's own grid
+            gx = px - 0.5f;
+            gy = py - 0.5f;
+            ix = (int) Math.floor(gx);
+            iy = (int) Math.floor(gy);
+            qx = Math.min(15, (int) ((gx - ix) * 16));
+            qy = Math.min(15, (int) ((gy - iy) * 16));
+            wt = WT[qy * 16 + qx];
             int c0 = reg(ix, iy), c1 = reg(ix + 1, iy), c2 = reg(ix, iy + 1), c3 = reg(ix + 1, iy + 1);
             {
                 float s0 = 0, s1 = 0, s2 = 0, s3 = 0;
@@ -982,7 +980,7 @@ final class ColoringView extends View {
                 for (int r : buckets[by * bucketCols + bx]) {
                     if (regionDone[r]) continue;
                     // like on paper, the printed number disappears under the colour
-                    if (!linesAlways && paint[art.labelY[r] * art.w + art.labelX[r]] != 0) continue;
+                    if (!linesAlways && paint[(art.labelY[r] * G) * pw + art.labelX[r] * G] != 0) continue;
                     float size = art.labelR[r] / 10f * scale * 1.2f;
                     if (size < minPx) continue;
                     if (size > maxPx) size = maxPx;
@@ -1213,7 +1211,7 @@ final class ColoringView extends View {
         toImage(sx, sy);
         float x = pt[0], y = pt[1];
         float radius = radius(pressure, stylus);
-        float step = Math.max(0.6f, radius / 3f);
+        float step = Math.max(0.15f, radius / 3f);
         float dist = (float) Math.hypot(x - lastX, y - lastY);
         int n = (int) (dist / step);
         for (int k = 1; k <= n; k++) {
@@ -1229,7 +1227,7 @@ final class ColoringView extends View {
     private float radius(float pressure, boolean stylus) {
         // a felt-tip keeps its width: pressure does not thin the stroke
         // never thinner than the page's own pixels, or the line would break into dots
-        return Math.max(1.1f, brushDp * density / scale);
+        return Math.max(0.6f, brushDp * density / scale);
     }
 
     private void stampAt(float x, float y, float pressure, boolean stylus) {
