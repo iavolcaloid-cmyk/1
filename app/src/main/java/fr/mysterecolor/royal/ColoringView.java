@@ -476,7 +476,7 @@ final class ColoringView extends View {
             ly1 = Math.max(ly1, dy1 + 1);
             refreshPaint(dx0, dy0, dx1 + 1, dy1 + 1);
             if (hiliteTiles != null) hiliteTiles.refresh(this::hilitePixel, dx0, dy0, dx1 + 1, dy1 + 1);
-            sharpDirty(dx0 - 1, dy0 - 1, dx1 + 2, dy1 + 2);
+            sharpDirty(dx0 - 4, dy0 - 4, dx1 + 5, dy1 + 5); // the smoothing reaches 3 pixels around a change
             dx0 = dy0 = Integer.MAX_VALUE;
             dx1 = dy1 = -1;
         }
