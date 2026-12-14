@@ -509,21 +509,14 @@ final class ColoringView extends View {
 
     void select(int k) {
         selected = k;
-        if (highlight) {
-            rebuildHilite();
-            sharpAll();
-        }
+        if (highlight) rebuildHilite();
         invalidate();
     }
 
     void setHighlight(boolean on) {
         highlight = on;
-        sharpAll();
         if (on) rebuildHilite();
-        else if (hiliteTiles != null) {
-            hiliteTiles.recycle();
-            hiliteTiles = null;
-        }
+        else hiliteTiles = null; // dropped, not recycled: the last frame may still use it
         invalidate();
     }
 
@@ -542,8 +535,7 @@ final class ColoringView extends View {
         if (on && resultTiles == null) {
             resultTiles = new Tiles(art.w, art.h, Bitmap.Config.ARGB_8888);
             resultTiles.refreshAll(i -> colors[art.colorOf(art.region(i))]);
-        } else if (!on && resultTiles != null) {
-            resultTiles.recycle();
+        } else if (!on) {
             resultTiles = null;
         }
         invalidate();
@@ -594,7 +586,7 @@ final class ColoringView extends View {
 
     /** From this zoom on, the visible part is redrawn at screen resolution. */
     private static final float SHARP_FROM = 1.6f;
-    private static final int LINE_RGB = 0x7d6c78, HILITE_RGB = 0xe0b45c;
+    private static final int LINE_RGB = 0x7d6c78;
     /** Outline width: margin of the cell vote below which a pixel is on the outline. */
     private static final float LINE_T = 0.34f, LINE_S = 0.13f;
     /** Vote weights for a point at fractional position (16 steps per axis) inside its 4x4 neighbourhood. */
@@ -661,7 +653,7 @@ final class ColoringView extends View {
     }
 
     /** The page at one point (image coordinates), colour, spotting tint and outline together. */
-    private int sharpPixel(float px, float py, boolean hl) {
+    private int sharpPixel(float px, float py) {
         int w = art.w, h = art.h;
         int ax = Math.min(w - 1, Math.max(0, (int) px)), ay = Math.min(h - 1, Math.max(0, (int) py));
         int ai = ay * w + ax;
@@ -700,11 +692,9 @@ final class ColoringView extends View {
             }
         }
         col |= 0xff000000;
-        if (hl && art.colorOf(art.region(ai)) == selected && paint[ai] - 1 != selected)
-            col = mix(col, HILITE_RGB, 110 / 255f);
         if (rbnd[ai] != 0 && !covered(ai)) {
             int c0 = reg(ix, iy), c1 = reg(ix + 1, iy), c2 = reg(ix, iy + 1), c3 = reg(ix + 1, iy + 1);
-            if (c0 != c1 || c0 != c2 || c0 != c3 || rbnd[ai] != 0) {
+            {
                 float s0 = 0, s1 = 0, s2 = 0, s3 = 0;
                 for (int dy = -1; dy <= 2; dy++)
                     for (int dx = -1; dx <= 2; dx++) {
@@ -740,35 +730,33 @@ final class ColoringView extends View {
     }
 
     /** Fills buf with the layer pixels [u0,u1)×[v0,v1) (row length u1-u0). */
-    private void sharpFill(Sharp L, int[] buf, int u0, int v0, int u1, int v1, boolean hl) {
+    private void sharpFill(Sharp L, int[] buf, int u0, int v0, int u1, int v1) {
         int k = 0;
         for (int v = v0; v < v1; v++) {
             float py = L.oy + (v + 0.5f) / L.z;
-            for (int u = u0; u < u1; u++) buf[k++] = sharpPixel(L.ox + (u + 0.5f) / L.z, py, hl);
+            for (int u = u0; u < u1; u++) buf[k++] = sharpPixel(L.ox + (u + 0.5f) / L.z, py);
         }
     }
 
     private void queueTile(final Sharp L, final int t) {
         L.queued[t] = true;
         final int st = L.stamp[t];
-        final boolean hl = highlight && selected >= 0;
         Sharp.POOL.execute(() -> {
             if (L.dead) return;
             int tw = L.tileW(t), th = L.tileH(t);
             int u0 = (t % L.cols) * Sharp.SIZE, v0 = (t / L.cols) * Sharp.SIZE;
             int[] buf = new int[tw * th];
             try {
-                sharpFill(L, buf, u0, v0, u0 + tw, v0 + th, hl);
+                sharpFill(L, buf, u0, v0, u0 + tw, v0 + th);
             } catch (RuntimeException e) {
                 // the page changed under us: done again below
             }
             if (L.dead) return;
             final Bitmap b = Bitmap.createBitmap(buf, tw, th, Bitmap.Config.ARGB_8888);
             post(() -> {
-                if (L.dead || L != sharp) { b.recycle(); return; }
-                if (L.stamp[t] != st) { b.recycle(); queueTile(L, t); return; }
-                if (L.bmp[t] != null) L.bmp[t].recycle();
-                else L.ready++;
+                if (L.dead || L != sharp) return;
+                if (L.stamp[t] != st) { queueTile(L, t); return; }
+                if (L.bmp[t] == null) L.ready++;
                 L.bmp[t] = b;
                 L.queued[t] = false;
                 if (L.complete() && sharpPrev != null) {
@@ -830,10 +818,7 @@ final class ColoringView extends View {
             for (int t = 0; t < sharpPrev.bmp.length; t++) {
                 if (sharpPrev.bmp[t] == null) continue;
                 sharpPrev.tileRect(t, tileDst);
-                if (tileDst.intersects(x0, y0, x1, y1)) {
-                    sharpPrev.bmp[t].recycle();
-                    sharpPrev.bmp[t] = null;
-                }
+                if (tileDst.intersects(x0, y0, x1, y1)) sharpPrev.bmp[t] = null;
             }
         }
         Sharp L = sharp;
@@ -842,7 +827,6 @@ final class ColoringView extends View {
         int u1 = Math.min(L.w, (int) Math.ceil((x1 - L.ox) * L.z)), v1 = Math.min(L.h, (int) Math.ceil((y1 - L.oy) * L.z));
         if (u0 >= u1 || v0 >= v1) return;
         boolean small = (long) (u1 - u0) * (v1 - v0) <= 250_000L;
-        boolean hl = highlight && selected >= 0;
         for (int ty = v0 / Sharp.SIZE; ty <= (v1 - 1) / Sharp.SIZE; ty++)
             for (int tx = u0 / Sharp.SIZE; tx <= (u1 - 1) / Sharp.SIZE; tx++) {
                 int t = ty * L.cols + tx;
@@ -855,7 +839,7 @@ final class ColoringView extends View {
                     int rw = a1 - a0, rh = b1 - b0;
                     if (rw <= 0 || rh <= 0) continue;
                     if (sharpBuf.length < rw * rh) sharpBuf = new int[rw * rh];
-                    sharpFill(L, sharpBuf, a0, b0, a1, b1, hl);
+                    sharpFill(L, sharpBuf, a0, b0, a1, b1);
                     b.setPixels(sharpBuf, 0, rw, a0 - ox, b0 - oy, rw, rh);
                 } else if (!L.queued[t]) {
                     queueTile(L, t);
@@ -961,7 +945,6 @@ final class ColoringView extends View {
                 hiVisible.set(visible.left * F, visible.top * F, visible.right * F, visible.bottom * F);
                 paintTiles.draw(c, tilePaint, hiVisible);
                 c.restore();
-                if (hiliteTiles != null) hiliteTiles.draw(c, hilitePaint, visible);
                 linePaint.setFilterBitmap(smooth);
                 linePaint.setAlpha(scale < 0.5f ? 150 : 255);
                 lineTiles.draw(c, linePaint, visible);
@@ -974,6 +957,7 @@ final class ColoringView extends View {
                 }
             }
             if (L != null) drawSharp(c, L);
+            if (hiliteTiles != null) hiliteTiles.draw(c, hilitePaint, visible);
             if (hoverRegion > 0) {
                 hoverPaint.setColor(0xffd4a03c);
                 c.drawPath(hoverPath, hoverPaint);

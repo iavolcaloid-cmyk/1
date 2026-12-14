@@ -65,10 +65,8 @@ final class Sharp {
 
     void recycle() {
         dead = true;
-        for (int t = 0; t < bmp.length; t++) {
-            if (bmp[t] != null) bmp[t].recycle();
-            bmp[t] = null;
-        }
+        // dropped, not recycled: a frame being drawn may still use them
+        java.util.Arrays.fill(bmp, null);
         ready = 0;
     }
 }
