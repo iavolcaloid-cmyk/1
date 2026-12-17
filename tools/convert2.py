@@ -88,7 +88,7 @@ def absorb_tiny(regions, min_area):
     return regions
 
 
-def convert(src, out, art_id, cells=30000, compact=10.0, camo=18.0, detail_de=14.0, seed=7):
+def convert(src, out, art_id, cells=30000, compact=10.0, camo=28.0, detail_de=14.0, seed=7):
     out.mkdir(parents=True, exist_ok=True)
     orig, big = load(src, 2048)
     lab = lab_of(big)
@@ -205,6 +205,13 @@ if __name__ == '__main__':
     p.add_argument('id')
     p.add_argument('--cells', type=int, default=30000)
     p.add_argument('--compact', type=float, default=10.0)
-    p.add_argument('--camo', type=float, default=18.0)
+    p.add_argument('--camo', type=float, default=28.0)
     a = p.parse_args()
-    print(json.dumps(convert(a.src, a.out, a.id, a.cells, a.compact, a.camo)))
+    cells, de = a.cells, 14.0
+    for _ in range(6):
+        try:
+            print(json.dumps(convert(a.src, a.out, a.id, cells, a.compact, a.camo, de)))
+            break
+        except SystemExit as e:  # image très détaillée : un peu moins de cases
+            print(e, flush=True)
+            cells, de = int(cells * 0.82), de + 3
