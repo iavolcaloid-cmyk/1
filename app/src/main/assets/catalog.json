@@ -99,12 +99,13 @@
   "dir": "art-10"
  },
  {
-  "id": "art-11",
+  "id": "art-11-v2",
   "title": "Mystère n° 11",
   "width": 2048,
   "height": 2048,
-  "colors": 25,
-  "regions": 30001
+  "colors": 244,
+  "regions": 60999,
+  "dir": "art-11"
  },
  {
   "id": "art-12-v2",
@@ -116,12 +117,13 @@
   "dir": "art-12"
  },
  {
-  "id": "art-13",
+  "id": "art-13-v2",
   "title": "Mystère n° 13",
   "width": 2048,
   "height": 2048,
-  "colors": 41,
-  "regions": 30001
+  "colors": 248,
+  "regions": 52457,
+  "dir": "art-13"
  },
  {
   "id": "art-14-v2",
@@ -133,28 +135,31 @@
   "dir": "art-14"
  },
  {
-  "id": "art-15",
+  "id": "art-15-v2",
   "title": "Mystère n° 15",
   "width": 1447,
   "height": 2048,
-  "colors": 49,
-  "regions": 30008
+  "colors": 246,
+  "regions": 55297,
+  "dir": "art-15"
  },
  {
-  "id": "art-16",
+  "id": "art-16-v2",
   "title": "Mystère n° 16",
   "width": 1653,
   "height": 2048,
-  "colors": 46,
-  "regions": 30009
+  "colors": 248,
+  "regions": 60764,
+  "dir": "art-16"
  },
  {
-  "id": "art-17",
+  "id": "art-17-v2",
   "title": "Mystère n° 17",
   "width": 2048,
   "height": 2048,
-  "colors": 15,
-  "regions": 30001
+  "colors": 205,
+  "regions": 58024,
+  "dir": "art-17"
  },
  {
   "id": "art-18-v2",
@@ -166,12 +171,13 @@
   "dir": "art-18"
  },
  {
-  "id": "art-19",
+  "id": "art-19-v2",
   "title": "Mystère n° 19",
   "width": 2048,
   "height": 1229,
-  "colors": 41,
-  "regions": 30013
+  "colors": 247,
+  "regions": 59185,
+  "dir": "art-19"
  },
  {
   "id": "art-20-v2",
@@ -201,20 +207,22 @@
   "dir": "art-22"
  },
  {
-  "id": "art-23",
+  "id": "art-23-v2",
   "title": "Mystère n° 23",
   "width": 1707,
   "height": 2048,
-  "colors": 29,
-  "regions": 30005
+  "colors": 248,
+  "regions": 59234,
+  "dir": "art-23"
  },
  {
-  "id": "art-24",
+  "id": "art-24-v2",
   "title": "Mystère n° 24",
   "width": 2048,
   "height": 1438,
-  "colors": 46,
-  "regions": 30008
+  "colors": 248,
+  "regions": 60842,
+  "dir": "art-24"
  },
  {
   "id": "art-25-v2",
@@ -253,12 +261,13 @@
   "dir": "art-28"
  },
  {
-  "id": "art-29",
+  "id": "art-29-v2",
   "title": "Mystère n° 29",
   "width": 1638,
   "height": 2048,
-  "colors": 44,
-  "regions": 30003
+  "colors": 246,
+  "regions": 63632,
+  "dir": "art-29"
  },
  {
   "id": "art-30-v2",
