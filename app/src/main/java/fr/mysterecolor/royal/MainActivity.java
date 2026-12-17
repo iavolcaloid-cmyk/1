@@ -397,7 +397,6 @@ public final class MainActivity extends Activity {
         page.brushDp = Math.max(0.1f, Math.min(120f, prefs.getFloat("taille", page.brushDp)));
         if (prefs.getBoolean("gomme", false)) page.tool = ColoringView.Tool.ERASER;
         else if (prefs.getBoolean("minicase", false)) page.tool = ColoringView.Tool.MINI;
-        if (prefs.getBoolean("contours", false)) page.setLinesAlways(true);
         page.hoverEnabled = prefs.getBoolean("survol", true);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -526,6 +525,26 @@ public final class MainActivity extends Activity {
         tools.addView(size, sp);
         tools.addView(plus);
         tools.addView(gap());
+        // trois feutres préréglés : un toucher prend la taille, un appui long y range la taille actuelle
+        final float[] defaults = {0.3f, 2f, 8f};
+        for (int k = 0; k < 3; k++) {
+            final String key = "feutre" + k;
+            final float def = defaults[k];
+            final TextView f = Theme.button(this, "✎ " + fmtSize(prefs.getFloat(key, defaults[k])), false);
+            f.setOnClickListener(v -> {
+                page.brushDp = prefs.getFloat(key, def);
+                prefs.edit().putFloat("taille", page.brushDp).apply();
+                size.setText(fmtSize(page.brushDp));
+            });
+            f.setOnLongClickListener(v -> {
+                prefs.edit().putFloat(key, page.brushDp).apply();
+                f.setText("✎ " + fmtSize(page.brushDp));
+                Toast.makeText(this, "Feutre réglé sur la taille " + fmtSize(page.brushDp), Toast.LENGTH_SHORT).show();
+                return true;
+            });
+            tools.addView(f);
+            tools.addView(gap());
+        }
         tools.addView(gap());
         final TextView spot = Theme.button(this, "Repérer les cases", false);
         spot.setOnClickListener(v -> {
@@ -533,15 +552,6 @@ public final class MainActivity extends Activity {
             Theme.style(spot, page.highlight);
         });
         tools.addView(spot);
-        tools.addView(gap());
-        final TextView contours = Theme.button(this, page.linesAlways ? "Contours : toujours visibles" : "Contours : s’effacent en coloriant", page.linesAlways);
-        contours.setOnClickListener(v -> {
-            page.setLinesAlways(!page.linesAlways);
-            prefs.edit().putBoolean("contours", page.linesAlways).apply();
-            contours.setText(page.linesAlways ? "Contours : toujours visibles" : "Contours : s’effacent en coloriant");
-            Theme.style(contours, page.linesAlways);
-        });
-        tools.addView(contours);
         tools.addView(gap());
         final TextView hoverBtn = Theme.button(this, page.hoverEnabled ? "Survol : oui" : "Survol : non", page.hoverEnabled);
         hoverBtn.setOnClickListener(v -> {
