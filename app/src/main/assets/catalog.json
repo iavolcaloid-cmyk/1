@@ -18,76 +18,85 @@
   "regions": 30001
  },
  {
-  "id": "art-02",
+  "id": "art-02-v2",
   "title": "Mystère n° 02",
   "width": 2048,
   "height": 1519,
-  "colors": 44,
-  "regions": 30006
+  "colors": 245,
+  "regions": 52689,
+  "dir": "art-02"
  },
  {
-  "id": "art-03",
+  "id": "art-03-v2",
   "title": "Mystère n° 03",
   "width": 2048,
   "height": 2048,
-  "colors": 26,
-  "regions": 30001
+  "colors": 244,
+  "regions": 50517,
+  "dir": "art-03"
  },
  {
-  "id": "art-04",
+  "id": "art-04-v2",
   "title": "Mystère n° 04",
   "width": 2048,
   "height": 2048,
-  "colors": 46,
-  "regions": 30001
+  "colors": 248,
+  "regions": 57877,
+  "dir": "art-04"
  },
  {
-  "id": "art-05",
+  "id": "art-05-v2",
   "title": "Mystère n° 05",
   "width": 2048,
   "height": 2048,
-  "colors": 27,
-  "regions": 30001
+  "colors": 242,
+  "regions": 47533,
+  "dir": "art-05"
  },
  {
-  "id": "art-06",
+  "id": "art-06-v2",
   "title": "Mystère n° 06",
   "width": 1638,
   "height": 2048,
-  "colors": 40,
-  "regions": 30003
+  "colors": 244,
+  "regions": 60478,
+  "dir": "art-06"
  },
  {
-  "id": "art-07",
+  "id": "art-07-v2",
   "title": "Mystère n° 07",
   "width": 1392,
   "height": 2048,
-  "colors": 31,
-  "regions": 30005
+  "colors": 246,
+  "regions": 46355,
+  "dir": "art-07"
  },
  {
-  "id": "art-08",
+  "id": "art-08-v2",
   "title": "Mystère n° 08",
   "width": 1149,
   "height": 2048,
-  "colors": 32,
-  "regions": 30006
+  "colors": 243,
+  "regions": 51361,
+  "dir": "art-08"
  },
  {
-  "id": "art-09",
+  "id": "art-09-v2",
   "title": "Mystère n° 09",
   "width": 1807,
   "height": 2048,
-  "colors": 33,
-  "regions": 30004
+  "colors": 248,
+  "regions": 56735,
+  "dir": "art-09"
  },
  {
-  "id": "art-10",
+  "id": "art-10-v2",
   "title": "Mystère n° 10",
   "width": 1638,
   "height": 2048,
-  "colors": 20,
-  "regions": 30003
+  "colors": 247,
+  "regions": 39634,
+  "dir": "art-10"
  },
  {
   "id": "art-11",
@@ -98,12 +107,13 @@
   "regions": 30001
  },
  {
-  "id": "art-12",
+  "id": "art-12-v2",
   "title": "Mystère n° 12",
   "width": 2048,
   "height": 1497,
-  "colors": 44,
-  "regions": 30005
+  "colors": 248,
+  "regions": 50420,
+  "dir": "art-12"
  },
  {
   "id": "art-13",
@@ -114,12 +124,13 @@
   "regions": 30001
  },
  {
-  "id": "art-14",
+  "id": "art-14-v2",
   "title": "Mystère n° 14",
   "width": 1583,
   "height": 2048,
-  "colors": 29,
-  "regions": 30008
+  "colors": 245,
+  "regions": 57153,
+  "dir": "art-14"
  },
  {
   "id": "art-15",
@@ -146,12 +157,13 @@
   "regions": 30001
  },
  {
-  "id": "art-18",
+  "id": "art-18-v2",
   "title": "Mystère n° 18",
   "width": 2048,
   "height": 2048,
-  "colors": 28,
-  "regions": 30001
+  "colors": 201,
+  "regions": 48986,
+  "dir": "art-18"
  },
  {
   "id": "art-19",
@@ -162,28 +174,31 @@
   "regions": 30013
  },
  {
-  "id": "art-20",
+  "id": "art-20-v2",
   "title": "Mystère n° 20",
   "width": 1638,
   "height": 2048,
-  "colors": 20,
-  "regions": 30003
+  "colors": 199,
+  "regions": 43948,
+  "dir": "art-20"
  },
  {
-  "id": "art-21",
+  "id": "art-21-v2",
   "title": "Mystère n° 21",
   "width": 1537,
   "height": 2048,
-  "colors": 18,
-  "regions": 30004
+  "colors": 244,
+  "regions": 41910,
+  "dir": "art-21"
  },
  {
-  "id": "art-22",
+  "id": "art-22-v2",
   "title": "Mystère n° 22",
   "width": 1152,
   "height": 2048,
-  "colors": 42,
-  "regions": 30007
+  "colors": 247,
+  "regions": 44107,
+  "dir": "art-22"
  },
  {
   "id": "art-23",
@@ -202,36 +217,40 @@
   "regions": 30008
  },
  {
-  "id": "art-25",
+  "id": "art-25-v2",
   "title": "Mystère n° 25",
   "width": 1638,
   "height": 2048,
-  "colors": 17,
-  "regions": 30003
+  "colors": 224,
+  "regions": 43618,
+  "dir": "art-25"
  },
  {
-  "id": "art-26",
+  "id": "art-26-v2",
   "title": "Mystère n° 26",
   "width": 2048,
   "height": 2048,
-  "colors": 26,
-  "regions": 30001
+  "colors": 247,
+  "regions": 42425,
+  "dir": "art-26"
  },
  {
-  "id": "art-27",
+  "id": "art-27-v2",
   "title": "Mystère n° 27",
   "width": 2048,
   "height": 1536,
-  "colors": 45,
-  "regions": 30007
+  "colors": 248,
+  "regions": 58393,
+  "dir": "art-27"
  },
  {
-  "id": "art-28",
+  "id": "art-28-v2",
   "title": "Mystère n° 28",
   "width": 2048,
   "height": 2048,
-  "colors": 30,
-  "regions": 30001
+  "colors": 246,
+  "regions": 45801,
+  "dir": "art-28"
  },
  {
   "id": "art-29",
@@ -242,291 +261,390 @@
   "regions": 30003
  },
  {
-  "id": "art-30",
+  "id": "art-30-v2",
   "title": "Mystère n° 30",
   "width": 1533,
   "height": 2048,
-  "colors": 15,
-  "regions": 30008
+  "colors": 209,
+  "regions": 47042,
+  "dir": "art-30"
  },
  {
-  "id": "art-31",
+  "id": "art-31-v2",
   "title": "Mystère n° 31",
   "width": 2048,
   "height": 2048,
-  "colors": 30,
-  "regions": 30001
+  "colors": 208,
+  "regions": 49818,
+  "dir": "art-31"
  },
  {
-  "id": "art-32",
+  "id": "art-32-v2",
   "title": "Mystère n° 32",
   "width": 1582,
   "height": 2048,
-  "colors": 23,
-  "regions": 30005
+  "colors": 246,
+  "regions": 63005,
+  "dir": "art-32"
  },
  {
-  "id": "art-33",
+  "id": "art-33-v2",
   "title": "Mystère n° 33",
   "width": 2048,
   "height": 2048,
-  "colors": 33,
-  "regions": 30001
+  "colors": 241,
+  "regions": 49112,
+  "dir": "art-33"
  },
  {
-  "id": "art-34",
+  "id": "art-34-v2",
   "title": "Mystère n° 34",
   "width": 2048,
   "height": 2048,
-  "colors": 42,
-  "regions": 30001
+  "colors": 245,
+  "regions": 61999,
+  "dir": "art-34"
  },
  {
-  "id": "art-35",
+  "id": "art-35-v2",
   "title": "Mystère n° 35",
   "width": 2048,
   "height": 2048,
-  "colors": 37,
-  "regions": 30001
+  "colors": 247,
+  "regions": 62564,
+  "dir": "art-35"
  },
  {
-  "id": "art-36",
+  "id": "art-36-v2",
   "title": "Mystère n° 36",
   "width": 2048,
   "height": 2048,
-  "colors": 33,
-  "regions": 30001
+  "colors": 232,
+  "regions": 54304,
+  "dir": "art-36"
  },
  {
-  "id": "art-37",
+  "id": "art-37-v2",
   "title": "Mystère n° 37",
   "width": 1152,
   "height": 2048,
-  "colors": 32,
-  "regions": 30007
+  "colors": 236,
+  "regions": 48557,
+  "dir": "art-37"
  },
  {
-  "id": "art-38",
+  "id": "art-38-v2",
   "title": "Mystère n° 38",
   "width": 1539,
   "height": 2048,
-  "colors": 42,
-  "regions": 30004
+  "colors": 245,
+  "regions": 61949,
+  "dir": "art-38"
  },
  {
-  "id": "art-39",
+  "id": "art-39-v2",
   "title": "Mystère n° 39",
   "width": 2048,
   "height": 2037,
-  "colors": 26,
-  "regions": 30004
+  "colors": 232,
+  "regions": 62433,
+  "dir": "art-39"
  },
  {
-  "id": "art-40",
+  "id": "art-40-v2",
   "title": "Mystère n° 40",
   "width": 1646,
   "height": 2048,
-  "colors": 14,
-  "regions": 30007
+  "colors": 160,
+  "regions": 33875,
+  "dir": "art-40"
  },
  {
-  "id": "art-41",
+  "id": "art-41-v2",
   "title": "Mystère n° 41",
   "width": 1818,
   "height": 2048,
-  "colors": 55,
-  "regions": 30010
+  "colors": 248,
+  "regions": 62383,
+  "dir": "art-41"
  },
  {
-  "id": "art-42",
+  "id": "art-42-v2",
   "title": "Mystère n° 42",
   "width": 1542,
   "height": 2048,
-  "colors": 41,
-  "regions": 30008
+  "colors": 247,
+  "regions": 58189,
+  "dir": "art-42"
  },
  {
-  "id": "art-43",
+  "id": "art-43-v2",
   "title": "Mystère n° 43",
   "width": 1434,
   "height": 2048,
-  "colors": 32,
-  "regions": 30006
+  "colors": 246,
+  "regions": 42634,
+  "dir": "art-43"
  },
  {
-  "id": "art-44",
+  "id": "art-44-v2",
   "title": "Mystère n° 44",
   "width": 2048,
   "height": 2045,
-  "colors": 51,
-  "regions": 30007
+  "colors": 247,
+  "regions": 58736,
+  "dir": "art-44"
  },
  {
-  "id": "art-45",
+  "id": "art-45-v2",
   "title": "Mystère n° 45",
   "width": 2021,
   "height": 2048,
-  "colors": 45,
-  "regions": 30003
+  "colors": 248,
+  "regions": 52505,
+  "dir": "art-45"
  },
  {
-  "id": "art-46",
+  "id": "art-46-v2",
   "title": "Mystère n° 46",
   "width": 1654,
   "height": 2048,
-  "colors": 29,
-  "regions": 30004
+  "colors": 238,
+  "regions": 53639,
+  "dir": "art-46"
  },
  {
-  "id": "art-47",
+  "id": "art-47-v2",
   "title": "Mystère n° 47",
   "width": 1367,
   "height": 2048,
-  "colors": 44,
-  "regions": 30009
+  "colors": 247,
+  "regions": 47120,
+  "dir": "art-47"
  },
  {
-  "id": "art-48",
+  "id": "art-48-v2",
   "title": "Mystère n° 48",
   "width": 1638,
   "height": 2048,
-  "colors": 33,
-  "regions": 30003
+  "colors": 240,
+  "regions": 57311,
+  "dir": "art-48"
  },
  {
-  "id": "art-49",
+  "id": "art-49-v2",
   "title": "Mystère n° 49",
   "width": 1537,
   "height": 2048,
-  "colors": 28,
-  "regions": 30004
+  "colors": 222,
+  "regions": 55859,
+  "dir": "art-49"
  },
  {
-  "id": "art-50",
+  "id": "art-50-v2",
   "title": "Mystère n° 50",
   "width": 2048,
   "height": 2048,
-  "colors": 23,
-  "regions": 30001
+  "colors": 243,
+  "regions": 45775,
+  "dir": "art-50"
  },
  {
-  "id": "art-51",
+  "id": "art-51-v2",
   "title": "Mystère n° 51",
   "width": 2048,
   "height": 2048,
-  "colors": 35,
-  "regions": 30001
+  "colors": 246,
+  "regions": 48302,
+  "dir": "art-51"
  },
  {
-  "id": "art-52",
+  "id": "art-52-v2",
   "title": "Mystère n° 52",
   "width": 1932,
   "height": 2048,
-  "colors": 44,
-  "regions": 30008
+  "colors": 248,
+  "regions": 50985,
+  "dir": "art-52"
  },
  {
-  "id": "art-53",
+  "id": "art-53-v2",
   "title": "Mystère n° 53",
   "width": 1523,
   "height": 2048,
-  "colors": 26,
-  "regions": 30004
+  "colors": 206,
+  "regions": 42944,
+  "dir": "art-53"
  },
  {
-  "id": "art-54",
+  "id": "art-54-v2",
   "title": "Mystère n° 54",
   "width": 1638,
   "height": 2048,
-  "colors": 41,
-  "regions": 30003
+  "colors": 246,
+  "regions": 49530,
+  "dir": "art-54"
  },
  {
-  "id": "art-55",
+  "id": "art-55-v2",
   "title": "Mystère n° 55",
   "width": 1537,
   "height": 2048,
-  "colors": 23,
-  "regions": 30004
+  "colors": 243,
+  "regions": 48494,
+  "dir": "art-55"
  },
  {
-  "id": "art-56",
+  "id": "art-56-v2",
   "title": "Mystère n° 56",
   "width": 2048,
   "height": 2048,
-  "colors": 51,
-  "regions": 30001
+  "colors": 248,
+  "regions": 61912,
+  "dir": "art-56"
  },
  {
-  "id": "art-57",
+  "id": "art-57-v2",
   "title": "Mystère n° 57",
   "width": 2048,
   "height": 2048,
-  "colors": 47,
-  "regions": 30001
+  "colors": 248,
+  "regions": 62937,
+  "dir": "art-57"
  },
  {
-  "id": "art-58",
+  "id": "art-58-v2",
   "title": "Mystère n° 58",
   "width": 1365,
   "height": 2048,
-  "colors": 21,
-  "regions": 30010
+  "colors": 243,
+  "regions": 59379,
+  "dir": "art-58"
  },
  {
-  "id": "art-59",
+  "id": "art-59-v2",
   "title": "Mystère n° 59",
   "width": 1684,
   "height": 2048,
-  "colors": 17,
-  "regions": 30008
+  "colors": 218,
+  "regions": 52321,
+  "dir": "art-59"
  },
  {
-  "id": "art-60",
+  "id": "art-60-v2",
   "title": "Mystère n° 60",
   "width": 2048,
   "height": 2048,
-  "colors": 18,
-  "regions": 30001
+  "colors": 244,
+  "regions": 58425,
+  "dir": "art-60"
  },
  {
-  "id": "art-61",
+  "id": "art-61-v2",
   "title": "Mystère n° 61",
   "width": 1638,
   "height": 2048,
-  "colors": 51,
-  "regions": 30003
+  "colors": 248,
+  "regions": 54806,
+  "dir": "art-61"
  },
  {
-  "id": "art-62",
+  "id": "art-62-v2",
   "title": "Mystère n° 62",
   "width": 1498,
   "height": 2048,
-  "colors": 52,
-  "regions": 30006
+  "colors": 246,
+  "regions": 53063,
+  "dir": "art-62"
  },
  {
-  "id": "art-63",
+  "id": "art-63-v2",
   "title": "Mystère n° 63",
   "width": 1365,
   "height": 2048,
-  "colors": 32,
-  "regions": 30010
+  "colors": 243,
+  "regions": 49420,
+  "dir": "art-63"
  },
  {
-  "id": "art-64",
+  "id": "art-64-v2",
   "title": "Mystère n° 64",
   "width": 1365,
   "height": 2048,
-  "colors": 45,
-  "regions": 30010
+  "colors": 247,
+  "regions": 42269,
+  "dir": "art-64"
  },
  {
-  "id": "art-65",
+  "id": "art-65-v2",
   "title": "Mystère n° 65",
   "width": 2048,
   "height": 1973,
-  "colors": 26,
-  "regions": 30004
+  "colors": 235,
+  "regions": 57423,
+  "dir": "art-65"
+ },
+ {
+  "id": "art-66",
+  "title": "Mystère n° 66",
+  "width": 1152,
+  "height": 2048,
+  "colors": 241,
+  "regions": 52810,
+  "dir": "art-66"
+ },
+ {
+  "id": "art-67",
+  "title": "Mystère n° 67",
+  "width": 943,
+  "height": 2048,
+  "colors": 248,
+  "regions": 55174,
+  "dir": "art-67"
+ },
+ {
+  "id": "art-68",
+  "title": "Mystère n° 68",
+  "width": 1152,
+  "height": 2048,
+  "colors": 243,
+  "regions": 47237,
+  "dir": "art-68"
+ },
+ {
+  "id": "art-69",
+  "title": "Mystère n° 69",
+  "width": 1152,
+  "height": 2048,
+  "colors": 248,
+  "regions": 52466,
+  "dir": "art-69"
+ },
+ {
+  "id": "art-70",
+  "title": "Mystère n° 70",
+  "width": 1365,
+  "height": 2048,
+  "colors": 248,
+  "regions": 58401,
+  "dir": "art-70"
+ },
+ {
+  "id": "art-71",
+  "title": "Mystère n° 71",
+  "width": 1152,
+  "height": 2048,
+  "colors": 247,
+  "regions": 48248,
+  "dir": "art-71"
+ },
+ {
+  "id": "art-72",
+  "title": "Mystère n° 72",
+  "width": 1152,
+  "height": 2048,
+  "colors": 247,
+  "regions": 57001,
+  "dir": "art-72"
  }
 ]
