@@ -39,7 +39,7 @@ public final class MainActivity extends Activity {
     private ColoringView page;
     private PaletteBar bar;
     private TextView progressText;
-    private TextView compareBtn;
+    private TextView compareBtn, endBtn;
     private TextView hoverText;
     private Film openFilm;
     private long timeBase;
@@ -564,13 +564,17 @@ public final class MainActivity extends Activity {
         TextView shareBtn = Theme.button(this, "Partager", false);
         shareBtn.setOnClickListener(v -> shareMenu());
         tools.addView(shareBtn);
+        endBtn = null;
         if (!e.test && !e.done()) {
             tools.addView(gap());
             final TextView endBtn = Theme.button(this, "Terminer", false);
+            this.endBtn = endBtn;
+            endBtn.setVisibility(page.progress() >= 0.95f ? View.VISIBLE : View.GONE); // shown near the end
             endBtn.setOnClickListener(v -> Royal.dialog(this, "Terminer ce dessin ?",
                     "Le vrai dessin va être dévoilé. Ton coloriage reste tel quel, et tu pourras continuer à colorier ensuite.",
                     "Pas encore", null, "Terminer", () -> {
                         endBtn.setVisibility(View.GONE);
+                        this.endBtn = null;
                         celebrate();
                     }));
             tools.addView(endBtn);
@@ -675,6 +679,8 @@ public final class MainActivity extends Activity {
     }
 
     private void showProgress(float f) {
+        if (endBtn != null && open != null && !open.done())
+            endBtn.setVisibility(f >= 0.95f ? View.VISIBLE : View.GONE);
         if (progressText != null) progressText.setText(String.format(java.util.Locale.FRANCE, "%.1f %%", Math.min(100f, f * 100)));
         // a quarter, half, three quarters: a short royal celebration, once per drawing
         if (open != null && !open.test && f < 0.999f) {
