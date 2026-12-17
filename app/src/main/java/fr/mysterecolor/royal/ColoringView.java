@@ -98,7 +98,7 @@ final class ColoringView extends View {
         colorCorrect = new int[art.palette.length];
         lines = new byte[art.w * art.h];
         for (int i = 0; i < paint.length; i++) {
-            int v = paint[i];
+            int v = paint[i] & 0xff;
             if (v == 0) continue;
             int r = art.region(artIndex(i)), t = art.colorOf(r);
             if (v - 1 == t) {
@@ -280,14 +280,14 @@ final class ColoringView extends View {
 
     /** One display pixel of the colour layer: the colour grid itself. */
     private int hiPixel(int j) {
-        int own = paint[j];
+        int own = paint[j] & 0xff;
         return own == 0 ? 0 : shade(own, j % pw, j / pw);
     }
 
     private int at(int x, int y) {
         x = x < 0 ? 0 : (x >= pw ? pw - 1 : x);
         y = y < 0 ? 0 : (y >= ph ? ph - 1 : y);
-        return paint[y * pw + x];
+        return paint[y * pw + x] & 0xff;
     }
 
     /** Redraws the colour layer for the image rectangle [x0,x1)×[y0,y1). */
@@ -305,7 +305,7 @@ final class ColoringView extends View {
             int sy = Math.min(art.h - 1, (int) (y / f));
             for (int x = 0; x < w; x++) {
                 int sx = Math.min(art.w - 1, (int) (x / f));
-                int v = paint[(sy * G) * pw + sx * G];
+                int v = paint[(sy * G) * pw + sx * G] & 0xff;
                 px[y * w + x] = v == 0 ? Theme.PAPER : colors[v - 1];
             }
         }
@@ -371,14 +371,15 @@ final class ColoringView extends View {
     // ------------------------------------------------------------ painting
 
     private void set(int i, int value) {
-        int old = paint[i];
+        int old = paint[i] & 0xff;
         if (old == value) return;
         history.record(i, (byte) old, (byte) value);
         apply(i, value);
     }
 
     private void apply(int i, int value) {
-        int old = paint[i];
+        value &= 0xff;
+        int old = paint[i] & 0xff;
         int r = art.region(artIndex(i)), t = art.colorOf(r) + 1;
         if (old == t) {
             regionCorrect[r]--;
@@ -507,7 +508,8 @@ final class ColoringView extends View {
     private int hilitePixel(int i) {
         int r = art.region(i);
         if (art.colorOf(r) != selected) return 0;
-        int f = ((i / art.w) * G) * pw + (i % art.w) * G, s1 = selected + 1;
+        int f = ((i / art.w) * G) * pw + (i % art.w) * G;
+        byte s1 = (byte) (selected + 1);
         return paint[f] != s1 || paint[f + 1] != s1 || paint[f + pw] != s1 || paint[f + pw + 1] != s1 ? 0xff000000 : 0;
     }
 
@@ -652,7 +654,7 @@ final class ColoringView extends View {
         int qx = Math.min(15, (int) ((gx - ix) * 16)), qy = Math.min(15, (int) ((gy - iy) * 16));
         float[] wt = WT[qy * 16 + qx];
         int col;
-        if (edge[fi] == 0) col = ink(paint[fi]);
+        if (edge[fi] == 0) col = ink(paint[fi] & 0xff);
         else {
             // smooth vote among the colours of the four nearest pixels
             int c0 = at(ix, iy), c1 = at(ix + 1, iy), c2 = at(ix, iy + 1), c3 = at(ix + 1, iy + 1);

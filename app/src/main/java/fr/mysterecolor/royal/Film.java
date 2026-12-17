@@ -142,7 +142,7 @@ final class Film {
             int sy = Math.min(h - 1, (int) (y / scale));
             for (int x = 0; x < bw; x++) {
                 int sx = Math.min(w - 1, (int) (x / scale));
-                int v = baseline[(sy * 2) * (w * 2) + sx * 2];
+                int v = baseline[(sy * 2) * (w * 2) + sx * 2] & 0xff;
                 px[y * bw + x] = v == 0 ? paper : colors[v - 1];
             }
         }

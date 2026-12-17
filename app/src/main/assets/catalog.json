@@ -1,12 +1,12 @@
 [
  {
-  "id": "test-avant-apres",
+  "id": "test-2",
   "title": "Coloriage test",
-  "width": 2048,
+  "width": 943,
   "height": 2048,
-  "colors": 27,
-  "regions": 30001,
-  "dir": "art-05",
+  "colors": 248,
+  "regions": 55174,
+  "dir": "art-test",
   "test": true
  },
  {

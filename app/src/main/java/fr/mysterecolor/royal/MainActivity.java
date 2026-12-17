@@ -335,16 +335,15 @@ public final class MainActivity extends Activity {
                     art = Art.read(in);
                 }
                 byte[] paint = Store.loadPaint(this, e.id, art.w, art.h, art.palette.length);
-                Film loaded = e.test ? null : Store.loadFilm(this, e.id, art.w, art.h);
-                if (!e.test && loaded == null) {
+                Film loaded = Store.loadFilm(this, e.id, art.w, art.h);
+                if (loaded == null) {
                     loaded = new Film();
                     if (paint != null) for (byte v : paint) if (v != 0) { loaded.baseline = paint.clone(); break; }
                 }
                 final Film film = loaded;
                 ui.post(() -> {
                     openFilm = film;
-                    if (e.test || e.locked) showPage(e, art, paint);
-                    else showPalette(e, art, paint);
+                    showPage(e, art, paint); // la palette proposée est prise directement
                 });
             } catch (Throwable error) {
                 ui.post(() -> {
@@ -378,7 +377,10 @@ public final class MainActivity extends Activity {
         open = e;
         relayout = null; // the page stretches by itself
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        int[] colors = !e.test && e.locked && e.custom != null ? e.custom.clone() : art.palette;
+        int[] colors = art.palette.clone();
+        if (!e.test && e.custom != null && e.custom.length == colors.length)
+            for (int k = 0; k < colors.length; k++)
+                if (e.locked || (e.made != null && k < e.made.length && e.made[k])) colors[k] = e.custom[k];
         final android.content.SharedPreferences prefs = prefs();
         ColoringView.initialRenderMode = 0; // plain colour (the felt / pencil looks were removed)
         try {
@@ -1190,7 +1192,7 @@ public final class MainActivity extends Activity {
             for (int x = 0; x < tw; x++) {
                 int sx = Math.min(art.w - 1, (int) ((x + .5f) * art.w / tw));
                 int i = sy * art.w + sx;
-                int v = paint[(sy * 2) * (art.w * 2) + sx * 2];
+                int v = paint[(sy * 2) * (art.w * 2) + sx * 2] & 0xff;
                 int c = v == 0 ? Theme.PAPER : colors[v - 1];
                 if (v == 0 && sx + 1 < art.w && art.region(i) != art.region(i + 1)) c = 0xffb4a8b0;
                 px[y * tw + x] = c;
