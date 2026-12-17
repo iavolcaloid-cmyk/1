@@ -962,7 +962,7 @@ final class ColoringView extends View {
             if (hiliteTiles != null) hiliteTiles.draw(c, hilitePaint, visible);
             if (hoverRegion > 0) {
                 hoverPaint.setStyle(Paint.Style.STROKE);
-                hoverPaint.setStrokeCap(Paint.Cap.SQUARE);
+                hoverPaint.setStrokeCap(Paint.Cap.ROUND);
                 hoverPaint.setAntiAlias(true);
                 hoverPaint.setColor(0xff3a1430);                       // liseré sombre dessous
                 hoverPaint.setStrokeWidth(4.5f * density / scale);
@@ -1059,21 +1059,78 @@ final class ColoringView extends View {
         if (r == hoverRegion) return;
         hoverRegion = r;
         hoverPath.reset();
-        if (r > 0) {
-            for (int y = art.minY[r]; y <= art.maxY[r]; y++) {
-                for (int x = art.minX[r]; x <= art.maxX[r]; x++) {
-                    int i = y * art.w + x;
-                    if (art.region(i) != r) continue;
-                    // contour seulement : un trait sur chaque bord qui touche une autre case
-                    if (x == 0 || art.region(i - 1) != r) { hoverPath.moveTo(x, y); hoverPath.lineTo(x, y + 1); }
-                    if (x == art.w - 1 || art.region(i + 1) != r) { hoverPath.moveTo(x + 1, y); hoverPath.lineTo(x + 1, y + 1); }
-                    if (y == 0 || art.region(i - art.w) != r) { hoverPath.moveTo(x, y); hoverPath.lineTo(x + 1, y); }
-                    if (y == art.h - 1 || art.region(i + art.w) != r) { hoverPath.moveTo(x, y + 1); hoverPath.lineTo(x + 1, y + 1); }
-                }
-            }
-        }
+        if (r > 0) buildHoverPath(r);
         if (listener != null) listener.onHover(r > 0 ? art.colorOf(r) : -1);
         invalidate();
+    }
+
+    /** Score of region r at a point, exactly as the page drawing decides it (r wins where > 0). */
+    private float hoverField(int r, float px, float py) {
+        float gx = px - 0.5f, gy = py - 0.5f;
+        int ix = (int) Math.floor(gx), iy = (int) Math.floor(gy);
+        int qx = Math.min(15, (int) ((gx - ix) * 16)), qy = Math.min(15, (int) ((gy - iy) * 16));
+        float[] wt = WT[qy * 16 + qx];
+        int[] labs = hoverLabs;
+        float[] sums = hoverSums;
+        int n = 0;
+        float own = 0;
+        for (int dy = -1; dy <= 2; dy++)
+            for (int dx = -1; dx <= 2; dx++) {
+                int c = reg(ix + dx, iy + dy);
+                float wv = wt[(dy + 1) * 4 + dx + 1];
+                if (c == r) { own += wv; continue; }
+                int k = 0;
+                while (k < n && labs[k] != c) k++;
+                if (k == n) { labs[n] = c; sums[n] = 0; n++; }
+                sums[k] += wv;
+            }
+        float other = 0;
+        for (int k = 0; k < n; k++) if (sums[k] > other) other = sums[k];
+        return own - other;
+    }
+    private final int[] hoverLabs = new int[16];
+    private final float[] hoverSums = new float[16];
+
+    /** Outline of the cell as it is drawn on the page (smooth curve, not the pixel staircase). */
+    private void buildHoverPath(int r) {
+        int x0 = art.minX[r] - 2, y0 = art.minY[r] - 2, x1 = art.maxX[r] + 3, y1 = art.maxY[r] + 3;
+        int k = 8;
+        while (k > 1 && (long) ((x1 - x0) * k + 1) * ((y1 - y0) * k + 1) > 1_200_000) k /= 2;
+        int nx = (x1 - x0) * k + 1, ny = (y1 - y0) * k + 1;
+        float[] f = new float[nx * ny];
+        float step = 1f / k;
+        for (int j = 0; j < ny; j++)
+            for (int i = 0; i < nx; i++)
+                f[j * nx + i] = hoverField(r, x0 + i * step, y0 + j * step);
+        for (int j = 0; j + 1 < ny; j++)
+            for (int i = 0; i + 1 < nx; i++) {
+                float a = f[j * nx + i], b = f[j * nx + i + 1], c = f[(j + 1) * nx + i + 1], d = f[(j + 1) * nx + i];
+                int idx = (a > 0 ? 1 : 0) | (b > 0 ? 2 : 0) | (c > 0 ? 4 : 0) | (d > 0 ? 8 : 0);
+                if (idx == 0 || idx == 15) continue;
+                float X = x0 + i * step, Y = y0 + j * step;
+                // points on the four sides: top (a-b), right (b-c), bottom (d-c), left (a-d)
+                float tx = X + step * a / (a - b), ry = Y + step * b / (b - c);
+                float bx = X + step * d / (d - c), ly = Y + step * a / (a - d);
+                switch (idx) {
+                    case 1: case 14: seg(tx, Y, X, ly); break;
+                    case 2: case 13: seg(tx, Y, X + step, ry); break;
+                    case 4: case 11: seg(X + step, ry, bx, Y + step); break;
+                    case 8: case 7: seg(X, ly, bx, Y + step); break;
+                    case 3: case 12: seg(X, ly, X + step, ry); break;
+                    case 6: case 9: seg(tx, Y, bx, Y + step); break;
+                    case 5: case 10: {
+                        boolean mid = (a + b + c + d) > 0;
+                        if ((idx == 5) == mid) { seg(tx, Y, X + step, ry); seg(X, ly, bx, Y + step); }
+                        else { seg(tx, Y, X, ly); seg(X + step, ry, bx, Y + step); }
+                        break;
+                    }
+                }
+            }
+    }
+
+    private void seg(float ax, float ay, float bx, float by) {
+        hoverPath.moveTo(ax, ay);
+        hoverPath.lineTo(bx, by);
     }
 
     @Override
