@@ -961,7 +961,14 @@ final class ColoringView extends View {
             if (L != null) drawSharp(c, L);
             if (hiliteTiles != null) hiliteTiles.draw(c, hilitePaint, visible);
             if (hoverRegion > 0) {
-                hoverPaint.setColor(0xffd4a03c);
+                hoverPaint.setStyle(Paint.Style.STROKE);
+                hoverPaint.setStrokeCap(Paint.Cap.SQUARE);
+                hoverPaint.setAntiAlias(true);
+                hoverPaint.setColor(0xff3a1430);                       // liseré sombre dessous
+                hoverPaint.setStrokeWidth(4.5f * density / scale);
+                c.drawPath(hoverPath, hoverPaint);
+                hoverPaint.setColor(0xffe0b04a);                       // contour doré
+                hoverPaint.setStrokeWidth(2.5f * density / scale);
                 c.drawPath(hoverPath, hoverPaint);
             }
         }
@@ -1057,10 +1064,11 @@ final class ColoringView extends View {
                 for (int x = art.minX[r]; x <= art.maxX[r]; x++) {
                     int i = y * art.w + x;
                     if (art.region(i) != r) continue;
-                    boolean border = x == 0 || y == 0 || x == art.w - 1 || y == art.h - 1
-                            || art.region(i - 1) != r || art.region(i + 1) != r
-                            || art.region(i - art.w) != r || art.region(i + art.w) != r;
-                    if (border) hoverPath.addRect(x, y, x + 1, y + 1, Path.Direction.CW);
+                    // contour seulement : un trait sur chaque bord qui touche une autre case
+                    if (x == 0 || art.region(i - 1) != r) { hoverPath.moveTo(x, y); hoverPath.lineTo(x, y + 1); }
+                    if (x == art.w - 1 || art.region(i + 1) != r) { hoverPath.moveTo(x + 1, y); hoverPath.lineTo(x + 1, y + 1); }
+                    if (y == 0 || art.region(i - art.w) != r) { hoverPath.moveTo(x, y); hoverPath.lineTo(x + 1, y); }
+                    if (y == art.h - 1 || art.region(i + art.w) != r) { hoverPath.moveTo(x, y + 1); hoverPath.lineTo(x + 1, y + 1); }
                 }
             }
         }
