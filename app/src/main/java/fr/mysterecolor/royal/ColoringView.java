@@ -900,7 +900,7 @@ final class ColoringView extends View {
         float pad = 12 * density;
         float s = Math.min((getWidth() - 2 * pad) / art.w, (getHeight() - 2 * pad) / art.h);
         minScale = s * 0.8f;
-        maxScale = Math.max(s * 40, 24 * density);
+        maxScale = Math.max(s * 160, 90 * density); // assez pour les micro-cases
         scale = s;
         matrix.setScale(s, s);
         matrix.postTranslate((getWidth() - art.w * s) / 2, (getHeight() - art.h * s) / 2);
