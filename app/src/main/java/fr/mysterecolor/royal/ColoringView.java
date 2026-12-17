@@ -15,7 +15,7 @@ import android.view.animation.LinearInterpolator;
  * small compressed array instead of millions of stroke points.
  */
 final class ColoringView extends View {
-    enum Tool { BRUSH, ERASER }
+    enum Tool { BRUSH, ERASER, MINI }  // MINI : pinceau mini-case, reste dans la case touchée
     enum Guard { NUMBER, CELL, FREE }
 
     interface Listener {
@@ -408,6 +408,7 @@ final class ColoringView extends View {
     }
 
     private boolean allowed(int i, int startRegion) {
+        if (tool == Tool.MINI) return art.region(artIndex(i)) == startRegion;
         switch (guard) {
             case NUMBER: return art.colorOf(art.region(artIndex(i))) == selected;
             case CELL: return art.region(artIndex(i)) == startRegion;
@@ -424,6 +425,8 @@ final class ColoringView extends View {
         int x0 = Math.max(0, (int) (cx - r)), x1 = Math.min(pw - 1, (int) (cx + r));
         int y0 = Math.max(0, (int) (cy - r)), y1 = Math.min(ph - 1, (int) (cy + r));
         float r2 = radius * radius;
+        int ccx = (int) cx, ccy = (int) cy; // le point visé est toujours colorié, même au plus fin
+        if (ccx >= 0 && ccy >= 0 && ccx < pw && ccy < ph && allowed(ccy * pw + ccx, startRegion)) set(ccy * pw + ccx, value);
         for (int y = y0; y <= y1; y++) {
             float dy = y + .5f - cy;
             int row = y * pw;
@@ -1294,7 +1297,7 @@ final class ColoringView extends View {
     private float radius(float pressure, boolean stylus) {
         // a felt-tip keeps its width: pressure does not thin the stroke
         // never thinner than the page's own pixels, or the line would break into dots
-        return Math.max(0.6f, brushDp * density / scale);
+        return Math.max(0.26f, brushDp * density / scale);
     }
 
     private void stampAt(float x, float y, float pressure, boolean stylus) {

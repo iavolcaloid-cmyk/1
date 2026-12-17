@@ -394,8 +394,9 @@ public final class MainActivity extends Activity {
         timeBase = e.timeMs;
         strokeBase = e.strokes;
         // last settings used (brush size, tool, outlines)
-        page.brushDp = Math.max(0.5f, Math.min(120f, prefs.getFloat("taille", page.brushDp)));
+        page.brushDp = Math.max(0.1f, Math.min(120f, prefs.getFloat("taille", page.brushDp)));
         if (prefs.getBoolean("gomme", false)) page.tool = ColoringView.Tool.ERASER;
+        else if (prefs.getBoolean("minicase", false)) page.tool = ColoringView.Tool.MINI;
         if (prefs.getBoolean("contours", false)) page.setLinesAlways(true);
         page.hoverEnabled = prefs.getBoolean("survol", true);
         LinearLayout root = new LinearLayout(this);
@@ -454,14 +455,15 @@ public final class MainActivity extends Activity {
         tools.setPadding(p8, Theme.dpi(this, 6), p8, Theme.dpi(this, 6));
         toolScroll.addView(tools);
         final List<TextView> toolButtons = new ArrayList<>();
-        String[] toolNames = {"Pinceau", "Gomme"};
-        ColoringView.Tool[] toolValues = {ColoringView.Tool.BRUSH, ColoringView.Tool.ERASER};
-        for (int k = 0; k < 2; k++) {
+        String[] toolNames = {"Pinceau", "Gomme", "Mini-case"};
+        ColoringView.Tool[] toolValues = {ColoringView.Tool.BRUSH, ColoringView.Tool.ERASER, ColoringView.Tool.MINI};
+        for (int k = 0; k < 3; k++) {
             final ColoringView.Tool tool = toolValues[k];
-            final TextView b = Theme.button(this, toolNames[k], (k == 1) == (page.tool == ColoringView.Tool.ERASER));
+            final TextView b = Theme.button(this, toolNames[k], page.tool == tool);
             b.setOnClickListener(v -> {
                 page.tool = tool;
-                prefs.edit().putBoolean("gomme", tool == ColoringView.Tool.ERASER).apply();
+                prefs.edit().putBoolean("gomme", tool == ColoringView.Tool.ERASER)
+                        .putBoolean("minicase", tool == ColoringView.Tool.MINI).apply();
                 for (TextView o : toolButtons) Theme.style(o, o == b);
             });
             toolButtons.add(b);
@@ -489,7 +491,7 @@ public final class MainActivity extends Activity {
             @Override public void afterTextChanged(android.text.Editable s) {
                 try {
                     float v = Float.parseFloat(s.toString().replace(',', '.'));
-                    if (v >= 0.5f && v <= 120f) {
+                    if (v >= 0.1f && v <= 120f) {
                         page.brushDp = v;
                         prefs.edit().putFloat("taille", v).apply();
                     }
@@ -507,13 +509,14 @@ public final class MainActivity extends Activity {
         });
         TextView minus = Theme.button(this, "−", false);
         minus.setOnClickListener(v -> {
-            page.brushDp = Math.max(0.5f, page.brushDp - 1);
+            page.brushDp = page.brushDp <= 1.001f ? Math.max(0.1f, Math.round(page.brushDp * 10 - 1) / 10f)
+                    : Math.max(1f, page.brushDp - 1);
             prefs.edit().putFloat("taille", page.brushDp).apply();
             size.setText(fmtSize(page.brushDp));
         });
         TextView plus = Theme.button(this, "+", false);
         plus.setOnClickListener(v -> {
-            page.brushDp = Math.min(120f, page.brushDp + 1);
+            page.brushDp = page.brushDp < 0.999f ? Math.round(page.brushDp * 10 + 1) / 10f : Math.min(120f, page.brushDp + 1);
             prefs.edit().putFloat("taille", page.brushDp).apply();
             size.setText(fmtSize(page.brushDp));
         });
