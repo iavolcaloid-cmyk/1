@@ -21,6 +21,11 @@ import java.util.zip.ZipOutputStream;
  */
 final class Store {
     static final class Entry {
+        /** Coloured to the end, or ended by hand with « Terminer ». */
+        boolean done() {
+            return progress >= 0.999f || finished > 0;
+        }
+
         String id, title, dir;
         int w, h, colors, regions;
         boolean test;

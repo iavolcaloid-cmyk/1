@@ -152,6 +152,11 @@ public final class MainActivity extends Activity {
         TextView stats = Theme.button(this, "Statistiques", false);
         stats.setOnClickListener(v -> showStats());
         tabs.addView(stats);
+        View tabGap3 = new View(this);
+        tabs.addView(tabGap3, new LinearLayout.LayoutParams(Theme.dpi(this, 12), 1));
+        TextView random = Theme.button(this, "Au hasard", false);
+        random.setOnClickListener(v -> pickRandom(null));
+        tabs.addView(random);
         HorizontalScrollView tabScroll = new HorizontalScrollView(this);
         tabScroll.setHorizontalScrollBarEnabled(false);
         tabScroll.setFillViewport(true);
@@ -177,7 +182,7 @@ public final class MainActivity extends Activity {
     private void applyFilter(List<Store.Entry> shown) {
         shown.clear();
         for (Store.Entry e : entries) {
-            boolean done = e.progress >= 0.999f, started = e.progress > 0 || e.updated > 0;
+            boolean done = e.done(), started = e.progress > 0 || e.updated > 0;
             if (filter.equals("Tous") || filter.equals("En cours") && started && !done || filter.equals("Terminés") && done) shown.add(e);
         }
     }
@@ -240,7 +245,7 @@ public final class MainActivity extends Activity {
             c.drawRoundRect(r, 11 * d, 11 * d, p);
             p.setAlpha(255);
             p.setShader(null);
-            if (entry.progress >= 0.999f && !entry.test) Ornament.crown(c, p, w / 2f, 18 * d, 30 * d);
+            if (entry.done() && !entry.test) Ornament.crown(c, p, w / 2f, 18 * d, 30 * d);
             p.setStyle(Paint.Style.FILL);
             p.setTypeface(Theme.SERIF);
             p.setTextSize(15 * d);
@@ -430,7 +435,7 @@ public final class MainActivity extends Activity {
         redo.setOnClickListener(v -> page.redo());
         compareBtn = Theme.button(this, "Avant / Après", false);
         compareBtn.setOnClickListener(v -> showCompare());
-        compareBtn.setVisibility(page.progress() >= 0.999f ? View.VISIBLE : View.GONE);
+        compareBtn.setVisibility(page.progress() >= 0.999f || e.done() ? View.VISIBLE : View.GONE);
         top.addView(compareBtn);
         top.addView(gap());
         top.addView(undo);
@@ -559,6 +564,17 @@ public final class MainActivity extends Activity {
         TextView shareBtn = Theme.button(this, "Partager", false);
         shareBtn.setOnClickListener(v -> shareMenu());
         tools.addView(shareBtn);
+        if (!e.test && !e.done()) {
+            tools.addView(gap());
+            final TextView endBtn = Theme.button(this, "Terminer", false);
+            endBtn.setOnClickListener(v -> Royal.dialog(this, "Terminer ce dessin ?",
+                    "Le vrai dessin va être dévoilé. Ton coloriage reste tel quel, et tu pourras continuer à colorier ensuite.",
+                    "Pas encore", null, "Terminer", () -> {
+                        endBtn.setVisibility(View.GONE);
+                        celebrate();
+                    }));
+            tools.addView(endBtn);
+        }
         LinearLayout testRow = null;
         if (e.test) {
             testRow = new LinearLayout(this);
@@ -702,6 +718,21 @@ public final class MainActivity extends Activity {
 
     private static String fmtSize(float v) {
         return v == Math.round(v) ? String.valueOf(Math.round(v)) : String.valueOf(Math.round(v * 10) / 10f).replace('.', ',');
+    }
+
+    /** Draws a drawing not finished yet, other than the last one drawn. */
+    private void pickRandom(Store.Entry previous) {
+        List<Store.Entry> pool = new ArrayList<>();
+        for (Store.Entry e : entries) if (!e.test && !e.done() && e != previous) pool.add(e);
+        if (pool.isEmpty() && previous != null) pool.add(previous);
+        if (pool.isEmpty()) {
+            Royal.dialog(this, "Au hasard", "Tous les dessins sont terminés !", null, null, "Fermer", null);
+            return;
+        }
+        final Store.Entry e = pool.get(new java.util.Random().nextInt(pool.size()));
+        String state = e.progress > 0 ? "Déjà commencé : " + Math.round(e.progress * 100) + " %." : "Pas encore commencé.";
+        Royal.dialog(this, e.title, "Le hasard a choisi ce dessin. " + state,
+                "Un autre", () -> pickRandom(e), "Ouvrir", () -> openArt(e));
     }
 
     private void celebrate() {
@@ -968,7 +999,7 @@ public final class MainActivity extends Activity {
             if (!begun) continue;
             started++;
             list.add(e);
-            if (e.progress >= 0.999f) {
+            if (e.done()) {
                 done++;
                 if (last == null || e.finished > last.finished) last = e;
             }
@@ -1049,7 +1080,7 @@ public final class MainActivity extends Activity {
         column.addView(Ornament.divider(this), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Theme.dpi(this, 26)));
 
         final List<Store.Entry> done = new ArrayList<>();
-        for (Store.Entry e : entries) if (!e.test && e.progress >= 0.999f) done.add(e);
+        for (Store.Entry e : entries) if (!e.test && e.done()) done.add(e);
         java.util.Collections.sort(done, (a, b) -> Long.compare(Math.max(b.finished, b.updated), Math.max(a.finished, a.updated)));
         if (done.isEmpty()) {
             TextView empty = new TextView(this);
