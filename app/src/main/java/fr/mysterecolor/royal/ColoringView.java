@@ -1138,6 +1138,21 @@ final class ColoringView extends View {
         hoverPath.lineTo(bx, by);
     }
 
+    private boolean holdMoved, pickHold;
+    /** Appui long du S Pen sans bouger : prend le feutre de la case visée (le point posé est annulé). */
+    private final Runnable longPress = () -> {
+        if (!drawing || holdMoved || listener == null) return;
+        cancelStroke();
+        drawing = false;
+        pickHold = true;
+        toImage(downX, downY);
+        int ix = (int) pt[0], iy = (int) pt[1];
+        Art a = ColoringView.this.art;
+        if (ix >= 0 && iy >= 0 && ix < a.w && iy < a.h)
+            listener.onNumberPicked(a.colorOf(a.region(iy * a.w + ix)));
+        performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+    };
+
     @Override
     public boolean onTouchEvent(MotionEvent e) {
         int action = e.getActionMasked();
@@ -1147,12 +1162,25 @@ final class ColoringView extends View {
             navigate(e, action);
             return true;
         }
+        if (pickHold) {  // appui long déjà utilisé pour prendre un feutre : on ignore la suite du geste
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) pickHold = false;
+            return true;
+        }
         if (action == MotionEvent.ACTION_DOWN) {
             drawing = stylus;  // only the S Pen colours: fingers move and zoom the page
             navigating = !drawing;
-            if (drawing) startStroke(e);
-            else startPan(e);
+            if (drawing) {
+                startStroke(e);
+                holdMoved = false;
+                removeCallbacks(longPress);
+                postDelayed(longPress, 650);
+            } else startPan(e);
             return true;
+        }
+        if (action != MotionEvent.ACTION_MOVE) removeCallbacks(longPress);
+        else if (!holdMoved && Math.hypot(e.getX() - downX, e.getY() - downY) > 6 * density) {
+            holdMoved = true;
+            removeCallbacks(longPress);
         }
         if (action == MotionEvent.ACTION_POINTER_DOWN && drawing) {
             // second finger: it was a zoom, not a stroke
