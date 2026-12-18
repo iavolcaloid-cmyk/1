@@ -1052,6 +1052,9 @@ final class ColoringView extends View {
         else {
             hoverX = e.getX();
             hoverY = e.getY();
+            boolean b = buttonDown(e);
+            if (b && !penButton && !showResult) pickAt(hoverX, hoverY);
+            penButton = b;
             toImage(hoverX, hoverY);
             int ix = (int) pt[0], iy = (int) pt[1];
             if (ix >= 0 && iy >= 0 && ix < art.w && iy < art.h) r = art.region(iy * art.w + ix);
@@ -1138,20 +1141,33 @@ final class ColoringView extends View {
         hoverPath.lineTo(bx, by);
     }
 
-    private boolean holdMoved, pickHold;
-    /** Appui long du S Pen sans bouger : prend le feutre de la case visée (le point posé est annulé). */
-    private final Runnable longPress = () -> {
-        if (!drawing || holdMoved || listener == null) return;
-        cancelStroke();
-        drawing = false;
-        pickHold = true;
-        toImage(downX, downY);
+    private boolean pickHold, penButton;
+    /** Bouton du S Pen : prend le feutre de la case visée, sans colorier. */
+    private void pickAt(float sx, float sy) {
+        if (listener == null) return;
+        toImage(sx, sy);
         int ix = (int) pt[0], iy = (int) pt[1];
-        Art a = ColoringView.this.art;
-        if (ix >= 0 && iy >= 0 && ix < a.w && iy < a.h)
-            listener.onNumberPicked(a.colorOf(a.region(iy * a.w + ix)));
-        performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
-    };
+        if (ix >= 0 && iy >= 0 && ix < art.w && iy < art.h) {
+            listener.onNumberPicked(art.colorOf(art.region(iy * art.w + ix)));
+            performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+        }
+    }
+
+    private static boolean buttonDown(MotionEvent e) {
+        return (e.getButtonState() & (MotionEvent.BUTTON_STYLUS_PRIMARY | MotionEvent.BUTTON_SECONDARY)) != 0;
+    }
+
+    @Override
+    public boolean onGenericMotionEvent(MotionEvent e) {
+        if (e.getActionMasked() == MotionEvent.ACTION_BUTTON_PRESS && !showResult
+                && (e.getActionButton() & (MotionEvent.BUTTON_STYLUS_PRIMARY | MotionEvent.BUTTON_SECONDARY)) != 0) {
+            penButton = true;
+            pickAt(e.getX(), e.getY());
+            return true;
+        }
+        if (e.getActionMasked() == MotionEvent.ACTION_BUTTON_RELEASE) penButton = false;
+        return super.onGenericMotionEvent(e);
+    }
 
     @Override
     public boolean onTouchEvent(MotionEvent e) {
@@ -1169,18 +1185,15 @@ final class ColoringView extends View {
         if (action == MotionEvent.ACTION_DOWN) {
             drawing = stylus;  // only the S Pen colours: fingers move and zoom the page
             navigating = !drawing;
-            if (drawing) {
-                startStroke(e);
-                holdMoved = false;
-                removeCallbacks(longPress);
-                postDelayed(longPress, 650);
-            } else startPan(e);
+            if (drawing && buttonDown(e)) {  // bouton maintenu + toucher : prendre le feutre
+                drawing = false;
+                pickHold = true;
+                pickAt(e.getX(), e.getY());
+                return true;
+            }
+            if (drawing) startStroke(e);
+            else startPan(e);
             return true;
-        }
-        if (action != MotionEvent.ACTION_MOVE) removeCallbacks(longPress);
-        else if (!holdMoved && Math.hypot(e.getX() - downX, e.getY() - downY) > 6 * density) {
-            holdMoved = true;
-            removeCallbacks(longPress);
         }
         if (action == MotionEvent.ACTION_POINTER_DOWN && drawing) {
             // second finger: it was a zoom, not a stroke
