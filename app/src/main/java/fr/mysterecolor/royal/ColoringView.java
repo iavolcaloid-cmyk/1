@@ -372,9 +372,16 @@ final class ColoringView extends View {
 
     // ------------------------------------------------------------ painting
 
+    private int sx0, sy0, sx1, sy1; // zone touchée par le trait en cours (grille fine)
+
     private void set(int i, int value) {
         int old = paint[i] & 0xff;
         if (old == value) return;
+        int x = i % pw, y = i / pw;
+        if (x < sx0) sx0 = x;
+        if (x > sx1) sx1 = x;
+        if (y < sy0) sy0 = y;
+        if (y > sy1) sy1 = y;
         history.record(i, (byte) old, (byte) value);
         apply(i, value);
     }
@@ -1324,6 +1331,8 @@ final class ColoringView extends View {
         int ix = (int) pt[0], iy = (int) pt[1];
         strokeRegion = ix >= 0 && iy >= 0 && ix < art.w && iy < art.h ? art.region(iy * art.w + ix) : 0;
         history.begin();
+        sx0 = sy0 = Integer.MAX_VALUE;
+        sx1 = sy1 = -1;
         if (film != null) film.begin(tool == Tool.ERASER ? 0 : selected + 1);
         long now = SystemClock.uptimeMillis();
         if (lastStrokeEnd > 0 && now - lastStrokeEnd < 90_000) activeMs += now - lastStrokeEnd; // short pauses count
@@ -1372,7 +1381,29 @@ final class ColoringView extends View {
         if (number != selected && listener != null) listener.onNumberTapped(number);
     }
 
+    /** Couleur bien couvrante : bouche les petits trous laissés entre les passages du feutre. */
+    private void closeGaps() {
+        if (sx1 < 0) return;
+        int v = tool == Tool.ERASER ? 0 : selected + 1;
+        int x0 = Math.max(1, sx0 - 1), x1 = Math.min(pw - 2, sx1 + 1);
+        int y0 = Math.max(1, sy0 - 1), y1 = Math.min(ph - 2, sy1 + 1);
+        if ((long) (x1 - x0 + 1) * (y1 - y0 + 1) > 1_500_000) return;
+        for (int pass = 0; pass < 2; pass++) {
+            for (int y = y0; y <= y1; y++)
+                for (int x = x0; x <= x1; x++) {
+                    int i = y * pw + x;
+                    if ((paint[i] & 0xff) == v) continue;
+                    int n = 0;
+                    for (int dy = -1; dy <= 1; dy++)
+                        for (int dx = -1; dx <= 1; dx++)
+                            if ((dx != 0 || dy != 0) && (paint[i + dy * pw + dx] & 0xff) == v) n++;
+                    if (n >= 5 && allowed(i, strokeRegion)) set(i, v);
+                }
+        }
+    }
+
     private void endStroke() {
+        closeGaps();
         boolean changed = history.currentSize() > 0;
         if (film != null) film.end(changed);
         long now = SystemClock.uptimeMillis();
