@@ -553,6 +553,16 @@ public final class MainActivity extends Activity {
         });
         tools.addView(spot);
         tools.addView(gap());
+        page.hideHiliteWhilePainting = prefs.getBoolean("repereMasque", false);
+        final TextView spotHide = Theme.button(this, page.hideHiliteWhilePainting ? "Repérage : caché en coloriant" : "Repérage : toujours visible", page.hideHiliteWhilePainting);
+        spotHide.setOnClickListener(v -> {
+            page.hideHiliteWhilePainting = !page.hideHiliteWhilePainting;
+            prefs.edit().putBoolean("repereMasque", page.hideHiliteWhilePainting).apply();
+            spotHide.setText(page.hideHiliteWhilePainting ? "Repérage : caché en coloriant" : "Repérage : toujours visible");
+            Theme.style(spotHide, page.hideHiliteWhilePainting);
+        });
+        tools.addView(spotHide);
+        tools.addView(gap());
         final TextView hoverBtn = Theme.button(this, page.hoverEnabled ? "Survol : oui" : "Survol : non", page.hoverEnabled);
         hoverBtn.setOnClickListener(v -> {
             page.setHoverEnabled(!page.hoverEnabled);

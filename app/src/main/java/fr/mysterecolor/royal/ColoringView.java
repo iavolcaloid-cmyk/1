@@ -506,7 +506,10 @@ final class ColoringView extends View {
 
     void select(int k) {
         selected = k;
-        if (highlight) rebuildHilite();
+        if (highlight) {
+            rebuildHilite();
+            sharpAll();
+        }
         invalidate();
     }
 
@@ -514,7 +517,23 @@ final class ColoringView extends View {
         highlight = on;
         if (on) rebuildHilite();
         else hiliteTiles = null; // dropped, not recycled: the last frame may still use it
+        sharpAll();
         invalidate();
+    }
+
+    /** Option : le repérage s'efface autour du trait pendant que le S Pen colorie. */
+    boolean hideHiliteWhilePainting = false;
+    private boolean hideHiliteNow;
+    private static final int HILITE_PAPER = mix(Theme.PAPER | 0xff000000, 0xe0b45c, 110 / 255f);
+
+    /** Couleur du papier à cet endroit : beige si la case est repérée. */
+    private int paperAt(int ai) {
+        if (highlight && !hideHiliteNow && art.colorOf(art.region(ai)) == selected) return HILITE_PAPER;
+        return Theme.PAPER;
+    }
+
+    private int inkAt(int v, int ai) {
+        return v == 0 ? paperAt(ai) : colors[v - 1];
     }
 
     private int hilitePixel(int i) {
@@ -522,7 +541,8 @@ final class ColoringView extends View {
         if (art.colorOf(r) != selected) return 0;
         int f = ((i / art.w) * G) * pw + (i % art.w) * G;
         byte s1 = (byte) (selected + 1);
-        return paint[f] != s1 || paint[f + 1] != s1 || paint[f + pw] != s1 || paint[f + pw + 1] != s1 ? 0xff000000 : 0;
+        // le beige ne teinte que le papier encore blanc : jamais par-dessus la couleur
+        return paint[f] == 0 && paint[f + 1] == 0 && paint[f + pw] == 0 && paint[f + pw + 1] == 0 ? 0xff000000 : 0;
     }
 
     private void rebuildHilite() {
@@ -666,7 +686,7 @@ final class ColoringView extends View {
         int qx = Math.min(15, (int) ((gx - ix) * 16)), qy = Math.min(15, (int) ((gy - iy) * 16));
         float[] wt = WT[qy * 16 + qx];
         int col;
-        if (edge[fi] == 0) col = ink(paint[fi] & 0xff);
+        if (edge[fi] == 0) col = inkAt(paint[fi] & 0xff, ai);
         else {
             // smooth vote among the colours of the four nearest pixels
             int c0 = at(ix, iy), c1 = at(ix + 1, iy), c2 = at(ix, iy + 1), c3 = at(ix + 1, iy + 1);
@@ -689,10 +709,10 @@ final class ColoringView extends View {
             if (c1 != best && s1 > ss) { sec = c1; ss = s1; }
             if (c2 != best && s2 > ss) { sec = c2; ss = s2; }
             if (c3 != best && s3 > ss) { sec = c3; ss = s3; }
-            col = ink(best) | 0xff000000;
+            col = inkAt(best, ai) | 0xff000000;
             if (sec >= 0) {
                 float t = 0.5f + 0.5f * Math.min(1f, (bs - ss) / 0.22f);
-                col = mix(ink(sec), col, t);
+                col = mix(inkAt(sec, ai), col, t);
             }
         }
         col |= 0xff000000;
@@ -971,7 +991,12 @@ final class ColoringView extends View {
                 }
             }
             if (L != null) drawSharp(c, L);
-            if (hiliteTiles != null) hiliteTiles.draw(c, hilitePaint, visible);
+            if (hiliteTiles != null && !hideHiliteNow) {
+                c.save();
+                clipOutReady(c, L); // dans la zone nette, le beige est déjà dessous la couleur
+                hiliteTiles.draw(c, hilitePaint, visible);
+                c.restore();
+            }
             if (hoverRegion > 0) {
                 hoverPaint.setStyle(Paint.Style.STROKE);
                 hoverPaint.setStrokeCap(Paint.Cap.ROUND);
@@ -1331,6 +1356,7 @@ final class ColoringView extends View {
         int ix = (int) pt[0], iy = (int) pt[1];
         strokeRegion = ix >= 0 && iy >= 0 && ix < art.w && iy < art.h ? art.region(iy * art.w + ix) : 0;
         history.begin();
+        if (hideHiliteWhilePainting && highlight) hideHiliteNow = true;
         sx0 = sy0 = Integer.MAX_VALUE;
         sx1 = sy1 = -1;
         if (film != null) film.begin(tool == Tool.ERASER ? 0 : selected + 1);
@@ -1403,6 +1429,14 @@ final class ColoringView extends View {
         }
     }
 
+    /** Fin du trait : le repérage revient autour de la zone coloriée. */
+    private void restoreHilite() {
+        if (!hideHiliteNow) return;
+        hideHiliteNow = false;
+        if (sx1 >= 0) sharpDirty(sx0 / G - 3, sy0 / G - 3, sx1 / G + 4, sy1 / G + 4);
+        invalidate();
+    }
+
     private void endStroke() {
         closeGaps();
         boolean changed = history.currentSize() > 0;
@@ -1413,6 +1447,7 @@ final class ColoringView extends View {
         if (changed) strokeCount++;
         history.end();
         flush();
+        restoreHilite();
     }
 
     private void cancelStroke() {
@@ -1420,6 +1455,7 @@ final class ColoringView extends View {
         History.Step s = history.abort();
         if (s != null) for (int k = s.count - 1; k >= 0; k--) apply(s.index[k], s.before[k]);
         flush();
+        restoreHilite();
     }
 
     void release() {
