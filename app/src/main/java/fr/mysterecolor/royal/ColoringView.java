@@ -1362,7 +1362,8 @@ final class ColoringView extends View {
     private float radius(float pressure, boolean stylus) {
         // a felt-tip keeps its width: pressure does not thin the stroke
         // never thinner than the page's own pixels, or the line would break into dots
-        return Math.max(0.26f, brushDp * density / scale);
+        // taille fixe sur le dessin, comme un vrai feutre : 1 = un point du dessin de large
+        return Math.max(0.55f, brushDp * 0.5f); // jamais en pointillés
     }
 
     private void stampAt(float x, float y, float pressure, boolean stylus) {
