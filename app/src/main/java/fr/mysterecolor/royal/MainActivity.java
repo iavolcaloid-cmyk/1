@@ -646,6 +646,12 @@ public final class MainActivity extends Activity {
             @Override public void onNumberTapped(int k) {
                 Toast.makeText(MainActivity.this, "Cette case porte le n° " + (k + 1), Toast.LENGTH_SHORT).show();
             }
+            @Override public void onNumberPicked(int k) {
+                if (page == null) return;
+                page.select(k);
+                refreshBar(); // la barre de feutres défile jusqu'au n° choisi
+                Toast.makeText(MainActivity.this, "Feutre n° " + (k + 1) + " pris", Toast.LENGTH_SHORT).show();
+            }
             @Override public void onCompleted() { celebrate(); }
             @Override public void onHover(int k) { showHover(k); }
             @Override public void onChanged() {

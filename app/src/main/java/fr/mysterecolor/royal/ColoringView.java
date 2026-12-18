@@ -21,6 +21,8 @@ final class ColoringView extends View {
     interface Listener {
         void onProgress(float fraction);
         void onNumberTapped(int colorIndex);
+        /** Double toucher du doigt sur une case : prendre directement son feutre. */
+        void onNumberPicked(int colorIndex);
         void onCompleted();
         void onChanged();
         /** S Pen hovering over a cell: its number (palette index), or -1 when away. */
@@ -1190,6 +1192,8 @@ final class ColoringView extends View {
     private float tapX, tapY;
     private long tapTime;
     private boolean tapMulti;
+    private long lastTapUp;
+    private float lastTapX, lastTapY;
 
     private void navigate(MotionEvent e, int action) {
         scaler.onTouchEvent(e);
@@ -1206,8 +1210,19 @@ final class ColoringView extends View {
                 && SystemClock.uptimeMillis() - tapTime < 300) {
             toImage(e.getX(), e.getY());
             int ix = (int) pt[0], iy = (int) pt[1];
-            if (ix >= 0 && iy >= 0 && ix < art.w && iy < art.h && listener != null)
-                listener.onNumberTapped(art.colorOf(art.region(iy * art.w + ix)));
+            if (ix >= 0 && iy >= 0 && ix < art.w && iy < art.h && listener != null) {
+                int k = art.colorOf(art.region(iy * art.w + ix));
+                long now = SystemClock.uptimeMillis();
+                if (now - lastTapUp < 400 && Math.hypot(e.getX() - lastTapX, e.getY() - lastTapY) < 40 * density) {
+                    lastTapUp = 0;
+                    listener.onNumberPicked(k);
+                } else {
+                    lastTapUp = now;
+                    lastTapX = e.getX();
+                    lastTapY = e.getY();
+                    listener.onNumberTapped(k);
+                }
+            }
         }
         if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN || action == MotionEvent.ACTION_POINTER_UP) {
             startPan(e);
