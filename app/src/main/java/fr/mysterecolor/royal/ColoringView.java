@@ -417,7 +417,7 @@ final class ColoringView extends View {
     }
 
     private boolean allowed(int i, int startRegion) {
-        if (tool == Tool.MINI) return art.region(artIndex(i)) == startRegion;
+        if (tool == Tool.MINI || miniStroke) return art.region(artIndex(i)) == startRegion;
         switch (guard) {
             case NUMBER: return art.colorOf(art.region(artIndex(i))) == selected;
             case CELL: return art.region(artIndex(i)) == startRegion;
@@ -1173,7 +1173,7 @@ final class ColoringView extends View {
         hoverPath.lineTo(bx, by);
     }
 
-    private boolean pickHold, penButton;
+    private boolean pickHold, penButton, miniStroke;
     /** Bouton du S Pen : prend le feutre de la case visée, sans colorier. */
     private void pickAt(float sx, float sy) {
         if (listener == null) return;
@@ -1217,12 +1217,9 @@ final class ColoringView extends View {
         if (action == MotionEvent.ACTION_DOWN) {
             drawing = stylus;  // only the S Pen colours: fingers move and zoom the page
             navigating = !drawing;
-            if (drawing && buttonDown(e)) {  // bouton maintenu + toucher : prendre le feutre
-                drawing = false;
-                pickHold = true;
-                pickAt(e.getX(), e.getY());
-                return true;
-            }
+            // bouton du S Pen maintenu : le trait reste dans la case (Mini-case) ;
+            // un petit toucher sans bouger prend le feutre de la case
+            miniStroke = drawing && buttonDown(e);
             if (drawing) startStroke(e);
             else startPan(e);
             return true;
@@ -1244,6 +1241,14 @@ final class ColoringView extends View {
                 flush();
                 hoverX = stylus ? e.getX() : -1;
                 hoverY = e.getY();
+            } else if (action == MotionEvent.ACTION_UP && miniStroke
+                    && Math.hypot(e.getX() - downX, e.getY() - downY) < 8 * density
+                    && SystemClock.uptimeMillis() - downTime < 400) {
+                cancelStroke();       // petit toucher avec le bouton : on ne colorie pas,
+                pickAt(downX, downY); // on prend le feutre de la case
+                drawing = false;
+                miniStroke = false;
+                hoverX = -1;
             } else if (action == MotionEvent.ACTION_UP) {
                 if (Math.hypot(e.getX() - downX, e.getY() - downY) < 6 * density && tool != Tool.ERASER
                         && guard == Guard.NUMBER && SystemClock.uptimeMillis() - downTime < 220) {
