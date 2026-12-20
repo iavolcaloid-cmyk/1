@@ -420,6 +420,17 @@ final class ColoringView extends View {
     }
 
     private boolean allowed(int i, int startRegion) {
+        if (fillMicro && tool != Tool.ERASER) {
+            // une micro-case touchée par le feutre prend sa propre couleur, jamais celle du feutre
+            int r = art.region(artIndex(i));
+            if (art.area[r] <= MICRO_AREA) {
+                if (r != lastQueued && microCount < microQueue.length) {
+                    microQueue[microCount++] = r;
+                    lastQueued = r;
+                }
+                return false;
+            }
+        }
         if (tool == Tool.MINI) return art.region(artIndex(i)) == startRegion;
         switch (guard) {
             case NUMBER: return art.colorOf(art.region(artIndex(i))) == selected;
@@ -1532,6 +1543,20 @@ final class ColoringView extends View {
         }
     }
 
+    private final int[] microQueue = new int[4096];
+    private int microCount, lastQueued;
+
+    /** Remplit avec leur bonne couleur les micro-cases que le feutre vient de toucher. */
+    private void fillQueuedMicro() {
+        for (int k = 0; k < microCount; k++) {
+            int r = microQueue[k];
+            int v = art.colorOf(r) + 1;
+            if (!regionFilledWith(r, v)) fillRegion(r, v);
+        }
+        microCount = 0;
+        lastQueued = 0;
+    }
+
     private boolean microSweep;
     private int sweepColor = -1, lastSweepRegion;
 
@@ -1570,6 +1595,7 @@ final class ColoringView extends View {
         float r = radius(pressure, stylus);
         if (film != null) film.point(x, y, r);
         stamp(x, y, r, value, strokeRegion);
+        if (microCount > 0) fillQueuedMicro();
     }
 
     /** A short tap on a cell of another number tells which number it carries. */
@@ -1612,6 +1638,7 @@ final class ColoringView extends View {
 
     private void endStroke() {
         closeGaps();
+        if (microCount > 0) fillQueuedMicro();
         boolean changed = history.currentSize() > 0;
         if (film != null) film.end(changed);
         long now = SystemClock.uptimeMillis();
