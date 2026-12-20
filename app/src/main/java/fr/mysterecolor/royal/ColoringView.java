@@ -23,6 +23,8 @@ final class ColoringView extends View {
         void onNumberTapped(int colorIndex);
         /** Double toucher du doigt sur une case : prendre directement son feutre. */
         void onNumberPicked(int colorIndex);
+        /** L'outil a changé depuis le S Pen (double appui sur le bouton). */
+        void onToolChanged(Tool tool);
         void onCompleted();
         void onChanged();
         /** S Pen hovering over a cell: its number (palette index), or -1 when away. */
@@ -417,7 +419,7 @@ final class ColoringView extends View {
     }
 
     private boolean allowed(int i, int startRegion) {
-        if (tool == Tool.MINI || miniStroke) return art.region(artIndex(i)) == startRegion;
+        if (tool == Tool.MINI) return art.region(artIndex(i)) == startRegion;
         switch (guard) {
             case NUMBER: return art.colorOf(art.region(artIndex(i))) == selected;
             case CELL: return art.region(artIndex(i)) == startRegion;
@@ -1085,7 +1087,7 @@ final class ColoringView extends View {
             hoverX = e.getX();
             hoverY = e.getY();
             boolean b = buttonDown(e);
-            if (b && !penButton && !showResult) pickAt(hoverX, hoverY);
+            if (b && !penButton && !showResult) buttonPressed(hoverX, hoverY);
             penButton = b;
             toImage(hoverX, hoverY);
             int ix = (int) pt[0], iy = (int) pt[1];
@@ -1173,7 +1175,28 @@ final class ColoringView extends View {
         hoverPath.lineTo(bx, by);
     }
 
-    private boolean pickHold, penButton, miniStroke;
+    private boolean pickHold, penButton;
+    private long lastButton;
+    private float pendX, pendY;
+    private final Runnable pendingPick = () -> pickAt(pendX, pendY);
+
+    /** Bouton du S Pen : un appui prend le feutre de la case, deux appuis rapides entrent/sortent du Mini-case. */
+    private void buttonPressed(float x, float y) {
+        long now = SystemClock.uptimeMillis();
+        if (now - lastButton < 450) {
+            removeCallbacks(pendingPick);
+            lastButton = 0;
+            tool = tool == Tool.MINI ? Tool.BRUSH : Tool.MINI;
+            performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+            if (listener != null) listener.onToolChanged(tool);
+            return;
+        }
+        lastButton = now;
+        pendX = x;
+        pendY = y;
+        removeCallbacks(pendingPick);
+        postDelayed(pendingPick, 450);
+    }
     /** Bouton du S Pen : prend le feutre de la case visée, sans colorier. */
     private void pickAt(float sx, float sy) {
         if (listener == null) return;
@@ -1193,8 +1216,8 @@ final class ColoringView extends View {
     public boolean onGenericMotionEvent(MotionEvent e) {
         if (e.getActionMasked() == MotionEvent.ACTION_BUTTON_PRESS && !showResult
                 && (e.getActionButton() & (MotionEvent.BUTTON_STYLUS_PRIMARY | MotionEvent.BUTTON_SECONDARY)) != 0) {
+            if (!penButton) buttonPressed(e.getX(), e.getY());
             penButton = true;
-            pickAt(e.getX(), e.getY());
             return true;
         }
         if (e.getActionMasked() == MotionEvent.ACTION_BUTTON_RELEASE) penButton = false;
@@ -1210,16 +1233,32 @@ final class ColoringView extends View {
             navigate(e, action);
             return true;
         }
-        if (pickHold) {  // appui long déjà utilisé pour prendre un feutre : on ignore la suite du geste
-            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) pickHold = false;
+        if (action == MotionEvent.ACTION_BUTTON_PRESS) {
+            if (!penButton) buttonPressed(e.getX(), e.getY());
+            penButton = true;
+            return true;
+        }
+        if (action == MotionEvent.ACTION_BUTTON_RELEASE) {
+            penButton = false;
+            return true;
+        }
+        if (pickHold) {  // toucher fait avec le bouton : on ignore la suite du geste
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                pickHold = false;
+                penButton = false;
+            }
             return true;
         }
         if (action == MotionEvent.ACTION_DOWN) {
             drawing = stylus;  // only the S Pen colours: fingers move and zoom the page
             navigating = !drawing;
-            // bouton du S Pen maintenu : le trait reste dans la case (Mini-case) ;
-            // un petit toucher sans bouger prend le feutre de la case
-            miniStroke = drawing && buttonDown(e);
+            if (drawing && buttonDown(e)) {  // bouton maintenu + toucher : compte comme un appui du bouton
+                if (!penButton) buttonPressed(e.getX(), e.getY());
+                penButton = true;
+                drawing = false;
+                pickHold = true;
+                return true;
+            }
             if (drawing) startStroke(e);
             else startPan(e);
             return true;
@@ -1241,14 +1280,6 @@ final class ColoringView extends View {
                 flush();
                 hoverX = stylus ? e.getX() : -1;
                 hoverY = e.getY();
-            } else if (action == MotionEvent.ACTION_UP && miniStroke
-                    && Math.hypot(e.getX() - downX, e.getY() - downY) < 8 * density
-                    && SystemClock.uptimeMillis() - downTime < 400) {
-                cancelStroke();       // petit toucher avec le bouton : on ne colorie pas,
-                pickAt(downX, downY); // on prend le feutre de la case
-                drawing = false;
-                miniStroke = false;
-                hoverX = -1;
             } else if (action == MotionEvent.ACTION_UP) {
                 if (Math.hypot(e.getX() - downX, e.getY() - downY) < 6 * density && tool != Tool.ERASER
                         && guard == Guard.NUMBER && SystemClock.uptimeMillis() - downTime < 220) {

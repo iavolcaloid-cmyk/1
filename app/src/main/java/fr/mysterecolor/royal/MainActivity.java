@@ -662,6 +662,14 @@ public final class MainActivity extends Activity {
                 refreshBar(); // la barre de feutres défile jusqu'au n° choisi
                 Toast.makeText(MainActivity.this, "Feutre n° " + (k + 1) + " pris", Toast.LENGTH_SHORT).show();
             }
+            @Override public void onToolChanged(ColoringView.Tool t) {
+                ColoringView.Tool[] order = {ColoringView.Tool.BRUSH, ColoringView.Tool.ERASER, ColoringView.Tool.MINI};
+                for (int i = 0; i < toolButtons.size() && i < order.length; i++) Theme.style(toolButtons.get(i), order[i] == t);
+                prefs.edit().putBoolean("gomme", t == ColoringView.Tool.ERASER)
+                        .putBoolean("minicase", t == ColoringView.Tool.MINI).apply();
+                Toast.makeText(MainActivity.this, t == ColoringView.Tool.MINI ? "Mini-case activé" : "Mini-case désactivé : pinceau normal",
+                        Toast.LENGTH_SHORT).show();
+            }
             @Override public void onCompleted() { celebrate(); }
             @Override public void onHover(int k) { showHover(k); }
             @Override public void onChanged() {
