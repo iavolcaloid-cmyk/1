@@ -563,6 +563,16 @@ public final class MainActivity extends Activity {
         });
         tools.addView(spotHide);
         tools.addView(gap());
+        page.fillMicro = prefs.getBoolean("remplirMicro", false);
+        final TextView fillBtn = Theme.button(this, page.fillMicro ? "Remplir micro-cases : oui" : "Remplir micro-cases : non", page.fillMicro);
+        fillBtn.setOnClickListener(v -> {
+            page.fillMicro = !page.fillMicro;
+            prefs.edit().putBoolean("remplirMicro", page.fillMicro).apply();
+            fillBtn.setText(page.fillMicro ? "Remplir micro-cases : oui" : "Remplir micro-cases : non");
+            Theme.style(fillBtn, page.fillMicro);
+        });
+        tools.addView(fillBtn);
+        tools.addView(gap());
         final TextView hoverBtn = Theme.button(this, page.hoverEnabled ? "Survol : oui" : "Survol : non", page.hoverEnabled);
         hoverBtn.setOnClickListener(v -> {
             page.setHoverEnabled(!page.hoverEnabled);
@@ -669,6 +679,9 @@ public final class MainActivity extends Activity {
                         .putBoolean("minicase", t == ColoringView.Tool.MINI).apply();
                 Toast.makeText(MainActivity.this, t == ColoringView.Tool.MINI ? "Mini-case activé" : "Mini-case désactivé : pinceau normal",
                         Toast.LENGTH_SHORT).show();
+            }
+            @Override public void onFillRefused() {
+                Toast.makeText(MainActivity.this, "Remplissage réservé aux micro-cases : celle-ci se colorie à la main", Toast.LENGTH_SHORT).show();
             }
             @Override public void onCompleted() { celebrate(); }
             @Override public void onHover(int k) { showHover(k); }

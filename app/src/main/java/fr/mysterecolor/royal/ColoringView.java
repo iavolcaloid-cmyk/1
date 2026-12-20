@@ -25,6 +25,7 @@ final class ColoringView extends View {
         void onNumberPicked(int colorIndex);
         /** L'outil a changé depuis le S Pen (double appui sur le bouton). */
         void onToolChanged(Tool tool);
+        void onFillRefused();
         void onCompleted();
         void onChanged();
         /** S Pen hovering over a cell: its number (palette index), or -1 when away. */
@@ -1180,6 +1181,9 @@ final class ColoringView extends View {
     private float lastPenTapX, lastPenTapY;
     private boolean lastPenTapChanged;
     private int lastPenTapRegion;
+    /** Option : un toucher du S Pen remplit une micro-case entière. */
+    boolean fillMicro = false;
+    static final int MICRO_AREA = 12; // points du dessin : au-delà, la case se colorie à la main
     private long lastButton;
     private float pendX, pendY;
     private final Runnable pendingPick = () -> pickAt(pendX, pendY);
@@ -1301,6 +1305,16 @@ final class ColoringView extends View {
                     tool = tool == Tool.MINI ? Tool.BRUSH : Tool.MINI;
                     performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
                     if (listener != null) listener.onToolChanged(tool);
+                } else if (tap && fillMicro && tool != Tool.ERASER && strokeRegion > 0) {
+                    // remplissage d'une micro-case d'un toucher (refusé pour les cases plus grandes)
+                    cancelStroke();
+                    lastPenTap = 0;
+                    if (art.area[strokeRegion] <= MICRO_AREA) {
+                        history.begin();
+                        fillRegion(strokeRegion, selected + 1);
+                        history.end();
+                        flush();
+                    } else if (listener != null) listener.onFillRefused();
                 } else {
                     lastPenTapChanged = history.currentSize() > 0;
                     endStroke();
