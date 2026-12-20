@@ -1083,7 +1083,7 @@ final class ColoringView extends View {
     @Override
     public boolean onHoverEvent(MotionEvent e) {
         int r = 0;
-        if (e.getActionMasked() == MotionEvent.ACTION_HOVER_EXIT) hoverX = -1;
+        if (e.getActionMasked() == MotionEvent.ACTION_HOVER_EXIT) { hoverX = -1; hoverFillX = -1; }
         else {
             hoverX = e.getX();
             hoverY = e.getY();
@@ -1093,8 +1093,55 @@ final class ColoringView extends View {
             toImage(hoverX, hoverY);
             int ix = (int) pt[0], iy = (int) pt[1];
             if (ix >= 0 && iy >= 0 && ix < art.w && iy < art.h) r = art.region(iy * art.w + ix);
+            if (fillMicro && !showResult && !b) hoverFill(pt[0], pt[1]);
         }
         setHoverRegion(hoverEnabled ? r : 0);
+        return true;
+    }
+
+    private float hoverFillX = -1, hoverFillY;
+
+    /** Survol avec « Remplir micro-cases » : chaque micro-case survolée prend sa bonne couleur. */
+    private void hoverFill(float x, float y) {
+        if (hoverFillX < 0) { hoverFillX = x; hoverFillY = y; }
+        float dist = (float) Math.hypot(x - hoverFillX, y - hoverFillY);
+        int n = dist > 60 ? 0 : Math.max(1, (int) (dist / 0.4f)); // saut : seulement le point visé
+        boolean any = false;
+        if (n == 0) any = hoverFillAt(x, y);
+        for (int k = 1; k <= n; k++) {
+            float t = k / (float) n;
+            any |= hoverFillAt(hoverFillX + (x - hoverFillX) * t, hoverFillY + (y - hoverFillY) * t);
+        }
+        hoverFillX = x;
+        hoverFillY = y;
+        if (any) flush();
+    }
+
+    private boolean hoverFillAt(float x, float y) {
+        int ix = (int) x, iy = (int) y;
+        if (ix < 0 || iy < 0 || ix >= art.w || iy >= art.h) return false;
+        int r = art.region(iy * art.w + ix);
+        if (r <= 0 || art.area[r] > MICRO_AREA) return false;
+        int v = art.colorOf(r) + 1;
+        if (regionFilledWith(r, v)) return false;
+        history.begin();
+        fillRegion(r, v);
+        boolean changed = history.currentSize() > 0;
+        history.end();
+        if (changed) strokeCount++;
+        return changed;
+    }
+
+    private boolean regionFilledWith(int region, int v) {
+        for (int y = art.minY[region]; y <= art.maxY[region]; y++) {
+            int i = y * art.w + art.minX[region];
+            for (int x = art.minX[region]; x <= art.maxX[region]; x++, i++)
+                if (art.region(i) == region) {
+                    int f = (y * G) * pw + x * G;
+                    if ((paint[f] & 0xff) != v || (paint[f + 1] & 0xff) != v
+                            || (paint[f + pw] & 0xff) != v || (paint[f + pw + 1] & 0xff) != v) return false;
+                }
+        }
         return true;
     }
 
