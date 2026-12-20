@@ -1176,6 +1176,10 @@ final class ColoringView extends View {
     }
 
     private boolean pickHold, penButton;
+    private long lastPenTap;
+    private float lastPenTapX, lastPenTapY;
+    private boolean lastPenTapChanged;
+    private int lastPenTapRegion;
     private long lastButton;
     private float pendX, pendY;
     private final Runnable pendingPick = () -> pickAt(pendX, pendY);
@@ -1285,7 +1289,28 @@ final class ColoringView extends View {
                         && guard == Guard.NUMBER && SystemClock.uptimeMillis() - downTime < 220) {
                     tellNumber(e.getX(), e.getY());
                 }
-                endStroke();
+                boolean tap = stylus && Math.hypot(e.getX() - downX, e.getY() - downY) < 8 * density
+                        && SystemClock.uptimeMillis() - downTime < 250;
+                long now = SystemClock.uptimeMillis();
+                if (tap && now - lastPenTap < 450 && strokeRegion == lastPenTapRegion
+                        && Math.hypot(e.getX() - lastPenTapX, e.getY() - lastPenTapY) < 40 * density) {
+                    // double toucher de la pointe : entrer / sortir du Mini-case, sans laisser de points
+                    cancelStroke();
+                    if (lastPenTapChanged) undo();
+                    lastPenTap = 0;
+                    tool = tool == Tool.MINI ? Tool.BRUSH : Tool.MINI;
+                    performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+                    if (listener != null) listener.onToolChanged(tool);
+                } else {
+                    lastPenTapChanged = history.currentSize() > 0;
+                    endStroke();
+                    if (tap) {
+                        lastPenTap = now;
+                        lastPenTapRegion = strokeRegion;
+                        lastPenTapX = e.getX();
+                        lastPenTapY = e.getY();
+                    } else lastPenTap = 0;
+                }
                 drawing = false;
                 hoverX = -1;
             } else if (action == MotionEvent.ACTION_CANCEL) {
