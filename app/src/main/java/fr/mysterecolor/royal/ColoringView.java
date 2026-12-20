@@ -1296,7 +1296,10 @@ final class ColoringView extends View {
                 boolean tap = stylus && Math.hypot(e.getX() - downX, e.getY() - downY) < 8 * density
                         && SystemClock.uptimeMillis() - downTime < 250;
                 long now = SystemClock.uptimeMillis();
-                if (tap && now - lastPenTap < 450 && strokeRegion == lastPenTapRegion
+                if (microSweep) {
+                    endSweep();
+                    lastPenTap = 0;
+                } else if (tap && now - lastPenTap < 450 && strokeRegion == lastPenTapRegion
                         && Math.hypot(e.getX() - lastPenTapX, e.getY() - lastPenTapY) < 40 * density) {
                     // double toucher de la pointe : entrer / sortir du Mini-case, sans laisser de points
                     cancelStroke();
@@ -1431,6 +1434,17 @@ final class ColoringView extends View {
         int ix = (int) pt[0], iy = (int) pt[1];
         strokeRegion = ix >= 0 && iy >= 0 && ix < art.w && iy < art.h ? art.region(iy * art.w + ix) : 0;
         history.begin();
+        if (fillMicro && tool != Tool.ERASER && strokeRegion > 0 && art.area[strokeRegion] <= MICRO_AREA) {
+            // balayage des micro-cases : chacune prend sa bonne couleur, rien d'autre n'est colorié
+            microSweep = true;
+            sweepColor = -1;
+            lastSweepRegion = 0;
+            lastX = pt[0];
+            lastY = pt[1];
+            sweepAt(lastX, lastY);
+            flush();
+            return;
+        }
         if (hideHiliteWhilePainting && highlight) hideHiliteNow = true;
         sx0 = sy0 = Integer.MAX_VALUE;
         sx1 = sy1 = -1;
@@ -1446,6 +1460,17 @@ final class ColoringView extends View {
     private void strokeTo(float sx, float sy, float pressure, boolean stylus) {
         toImage(sx, sy);
         float x = pt[0], y = pt[1];
+        if (microSweep) {
+            float dist = (float) Math.hypot(x - lastX, y - lastY);
+            int n = Math.max(1, (int) (dist / 0.4f));
+            for (int k = 1; k <= n; k++) {
+                float t = k / (float) n;
+                sweepAt(lastX + (x - lastX) * t, lastY + (y - lastY) * t);
+            }
+            lastX = x;
+            lastY = y;
+            return;
+        }
         float radius = radius(pressure, stylus);
         float step = Math.max(0.15f, radius / 3f);
         float dist = (float) Math.hypot(x - lastX, y - lastY);
@@ -1458,6 +1483,32 @@ final class ColoringView extends View {
             lastX = x;
             lastY = y;
         }
+    }
+
+    private boolean microSweep;
+    private int sweepColor = -1, lastSweepRegion;
+
+    /** Remplit la micro-case sous ce point avec sa propre couleur (les cases plus grandes sont ignorées). */
+    private void sweepAt(float x, float y) {
+        int ix = (int) x, iy = (int) y;
+        if (ix < 0 || iy < 0 || ix >= art.w || iy >= art.h) return;
+        int r = art.region(iy * art.w + ix);
+        if (r <= 0 || r == lastSweepRegion || art.area[r] > MICRO_AREA) return;
+        lastSweepRegion = r;
+        sweepColor = art.colorOf(r);
+        fillRegion(r, sweepColor + 1);
+    }
+
+    private void endSweep() {
+        microSweep = false;
+        boolean changed = history.currentSize() > 0;
+        history.end();
+        if (changed) strokeCount++;
+        lastStrokeEnd = SystemClock.uptimeMillis();
+        flush();
+        restoreHilite();
+        // le feutre suit la dernière micro-case remplie
+        if (sweepColor >= 0 && sweepColor != selected && listener != null) listener.onNumberPicked(sweepColor);
     }
 
     private float radius(float pressure, boolean stylus) {
@@ -1526,7 +1577,8 @@ final class ColoringView extends View {
     }
 
     private void cancelStroke() {
-        if (film != null) film.abort();
+        if (film != null && !microSweep) film.abort();
+        microSweep = false;
         History.Step s = history.abort();
         if (s != null) for (int k = s.count - 1; k >= 0; k--) apply(s.index[k], s.before[k]);
         flush();
